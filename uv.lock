@@ -182,6 +182,18 @@ redis = [
 ]
 
 [[package]]
+name = "celery-types"
+version = "0.26.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fc/38/813dd7534e41682684d3a5c2cc4a8710e3acc51b364920b9c4d747c7b18f/celery_types-0.26.0.tar.gz", hash = "sha256:fa318136fdad83f83f1531deecd9fe664b5dfffff29f3c31e9120a46b8e3908f", size = 106210, upload-time = "2026-03-12T23:06:49.941Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d9/e5/c5ec98f7fd7817d077c9a5a5e705d54f74d4ca08ee3f14dee881c93c0511/celery_types-0.26.0-py3-none-any.whl", hash = "sha256:eb9da76f461786091970df466ec647d9a27956399852542cb6cab9309970f950", size = 211260, upload-time = "2026-03-12T23:06:48.588Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.7.22"
 source = { registry = "https://pypi.org/simple" }
@@ -685,6 +697,7 @@ dependencies = [
     { name = "bcrypt" },
     { name = "beautifulsoup4" },
     { name = "celery", extra = ["redis"] },
+    { name = "celery-types" },
     { name = "colorlog" },
     { name = "confluent-kafka" },
     { name = "cryptography" },
@@ -704,6 +717,7 @@ dependencies = [
     { name = "paramiko" },
     { name = "psutil" },
     { name = "pydantic" },
+    { name = "pyrefly" },
     { name = "python-levenshtein" },
     { name = "python-socketio" },
     { name = "pytz" },
@@ -712,6 +726,11 @@ dependencies = [
     { name = "requests" },
     { name = "sqlalchemy" },
     { name = "tqdm" },
+    { name = "types-entrypoints" },
+    { name = "types-gevent" },
+    { name = "types-paramiko" },
+    { name = "types-psutil" },
+    { name = "types-pytz" },
     { name = "typing-extensions" },
     { name = "unittest-xml-reporting" },
     { name = "werkzeug" },
@@ -737,51 +756,60 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "bcrypt", specifier = "==4.1.3" },
-    { name = "beautifulsoup4" },
+    { name = "beautifulsoup4", specifier = "==4.15.0" },
     { name = "celery", extras = ["redis"], specifier = "==5.6.3" },
+    { name = "celery-types", specifier = "==0.26.0" },
     { name = "colorlog", specifier = "==2.10.0" },
     { name = "confluent-kafka", specifier = "==2.12.0" },
     { name = "cryptography", specifier = "==42.0.7" },
-    { name = "detach3k" },
-    { name = "distlib" },
-    { name = "entrypoints" },
+    { name = "detach3k", specifier = "==1.0.0" },
+    { name = "distlib", specifier = "==0.4.3" },
+    { name = "entrypoints", specifier = "==0.4" },
     { name = "flask", specifier = "==3.1.0" },
     { name = "flask-autoindex", specifier = "==0.6.6" },
-    { name = "flufl-lock" },
-    { name = "gevent" },
-    { name = "gevent-websocket" },
-    { name = "hiredis" },
-    { name = "importlib-resources" },
-    { name = "jinja2" },
+    { name = "flufl-lock", specifier = "==9.1.0" },
+    { name = "gevent", specifier = "==26.8.0" },
+    { name = "gevent-websocket", specifier = "==0.10.1" },
+    { name = "hiredis", specifier = "==3.4.1" },
+    { name = "importlib-resources", specifier = "==7.1.0" },
+    { name = "jinja2", specifier = "==3.1.6" },
     { name = "jsonpath-ng", specifier = "==1.7.0" },
-    { name = "lxml" },
-    { name = "paramiko" },
-    { name = "psutil" },
+    { name = "lxml", specifier = "==6.1.2" },
+    { name = "paramiko", specifier = "==5.0.0" },
+    { name = "psutil", specifier = "==7.2.2" },
     { name = "pydantic", specifier = "==2.13.0" },
-    { name = "python-levenshtein" },
+    { name = "pyrefly", specifier = "==1.4.1" },
+    { name = "python-levenshtein", specifier = "==0.25.1" },
     { name = "python-socketio", specifier = "==5.3.0" },
-    { name = "pytz" },
+    { name = "pytz", specifier = "==2026.3.post1" },
     { name = "rapidfuzz", specifier = "==3.8.1" },
-    { name = "redis" },
-    { name = "requests" },
-    { name = "sqlalchemy", specifier = "<2" },
-    { name = "tqdm", specifier = "<=4.29.1" },
+    { name = "redis", specifier = "==6.4.0" },
+    { name = "requests", specifier = "==2.34.2" },
+    { name = "sqlalchemy", specifier = "==1.4.54" },
+    { name = "tqdm", specifier = "==4.29.1" },
+    { name = "types-entrypoints", specifier = "==0.4.1.20260408" },
+    { name = "types-gevent", specifier = "==26.8.0.20260811" },
+    { name = "types-paramiko", specifier = "==5.0.0.20261021" },
+    { name = "types-psutil", specifier = "==7.2.2.20261111" },
+    { name = "types-pytz", specifier = "==2026.3.1.20260727" },
     { name = "typing-extensions", specifier = "==4.16.0" },
-    { name = "unittest-xml-reporting" },
+    { name = "unittest-xml-reporting", specifier = "==4.0.0" },
     { name = "werkzeug", specifier = "==3.1.3" },
-    { name = "xunitmerge" },
+    { name = "xunitmerge", specifier = "==1.0.4" },
 ]
 provides-extras = ["test", "flame"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pytest", specifier = ">=9.1.1" },
-    { name = "ruff", specifier = ">=0.16.6" },
+    { name = "pytest", specifier = "==9.1.1" },
+    { name = "ruff", specifier = "==0.16.6" },
 ]
 docs = [
-    { name = "sphinx" },
-    { name = "sphinx-rtd-theme" },
-    { name = "sphinx-sitemap" },
+    { name = "sphinx", marker = "python_full_version < '3.11'", specifier = "==8.1.3" },
+    { name = "sphinx", marker = "python_full_version == '3.11.*'", specifier = "==9.0.4" },
+    { name = "sphinx", marker = "python_full_version >= '3.12'", specifier = "==9.1.0" },
+    { name = "sphinx-rtd-theme", specifier = "==3.1.0" },
+    { name = "sphinx-sitemap", specifier = "==2.9.0" },
 ]
 integration = []
 test = [{ name = "coverage", specifier = "==5.5" }]
@@ -1767,6 +1795,25 @@ wheels = [
 ]
 
 [[package]]
+name = "pyrefly"
+version = "1.4.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/30/e9fb605e82022f941c556076088467ddad59800a7ae7b510d4317088ddab/pyrefly-1.4.1.tar.gz", hash = "sha256:1ef91afbaca15336482dd21292974f64a735268ce4990d59e87162d5a097106d", size = 6970842, upload-time = "2026-11-05T02:44:12.316Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c5/a1/736ef07aa3c87e7db31d246024a98cb6fbf6d48e52784025758f19cca02d/pyrefly-1.4.1-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:9c5a4a3f0ec00ae66a13f5741c355980685111b7008289c0b850e9be931aa3fa", size = 15720162, upload-time = "2026-11-05T02:43:40.304Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/9a/0cc181ebbde26f63e96a61fcb4d6262342017cb83fa34f494a13134de6c5/pyrefly-1.4.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:eaba21336993765373e7e888de90f4d58214ce38994804eef902a6c8148df21f", size = 14994348, upload-time = "2026-11-05T02:43:42.998Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/7c/bba5e480eb1620b864e45f7551f7e5014351eb42be4e6b5f0dd036b15071/pyrefly-1.4.1-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:8363f888f19b53d4b40e54d89e65b127ea68cd1cf8604de2824dffdc9d7900e9", size = 15454572, upload-time = "2026-11-05T02:43:45.291Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/1b/05f9e265e5b331a23b5a50604e4d4bb25ecb31cf47f37048a765b6c1edf1/pyrefly-1.4.1-py3-none-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:4a1d892483bda655a206b4a7578ab36aebaaf89799a7a9d29d22c0bbdc1b6ba0", size = 16874119, upload-time = "2026-11-05T02:43:48.039Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/1e/b85dbfe3cc01585ed153af013aa8685b2970addba454fb257561c411fb87/pyrefly-1.4.1-py3-none-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:5353f958134522a5c45d846825b49e0049dafd73022f68d0db9e54242b3f7eeb", size = 16764013, upload-time = "2026-11-05T02:43:50.495Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/c5/0f1a9d1ad13a74e4efcbb8a94a89381e56dfff0d4dceeba8a9f633901c75/pyrefly-1.4.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:19c35e7e63a02076fc555bdb0800302b89bb419e3de2814ab8274c0c6ac00158", size = 16079223, upload-time = "2026-11-05T02:43:52.714Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/c8/8fd47bfa2e8ab300dcfd4f1d15ef6bd4ed6290ba082a98597d8e8bcd2153/pyrefly-1.4.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:6035b0ff640a8e7d751f31e520b3b0dc6bb42c76a57cd43819ca0e9354cd37fe", size = 15473203, upload-time = "2026-11-05T02:43:55.149Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/02/3cf7cf460924951891fcbc491f0667c7940e14918ef87a51d9a852bd481a/pyrefly-1.4.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:c49122412a990469ee0a9e5a50dd38f6990e42f903b3cc0f7dcf0c7a84997c65", size = 16135278, upload-time = "2026-11-05T02:43:57.334Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/ec/0047ba1b722015f95568f28be61928c997fdd4d2e7b78b63e2bb5b8446a2/pyrefly-1.4.1-py3-none-win32.whl", hash = "sha256:dbd065dbdc920b5e1d03bd8f035f59dae4379332ca854df8fe7ddccc43059533", size = 14873931, upload-time = "2026-11-05T02:44:04.64Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/d2/5b855b69afc9401f2434abe3e2ded05f3c78905d478beecad05117b2329a/pyrefly-1.4.1-py3-none-win_amd64.whl", hash = "sha256:49d2ac460fffbe5b8e0c20e991bf87978805d7aba3bb7f04d9b53a1a0e1d6430", size = 15741940, upload-time = "2026-11-05T02:44:07.193Z" },
+    { url = "https://files.pythonhosted.org/packages/13/84/33b63735654fc3258ee74bbe4a4a6d587c4a0334ba9e8eb17a8d8107bddc/pyrefly-1.4.1-py3-none-win_arm64.whl", hash = "sha256:3b5abcceca279973fa7312c958c06ee760a1b4a3feb9f3b89fd4520e53658aef", size = 14956758, upload-time = "2026-11-05T02:44:09.845Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2292,6 +2339,67 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/88/fa/606f84272fcfee9b474c6e8366be8fb8da76b38f019a0a65d7ccb8f6cd2b/tqdm-4.29.1.tar.gz", hash = "sha256:b856be5cb6cfaee3b2733655c7c5bbc7751291bb5d1a4f54f020af4727570b3e", size = 103495, upload-time = "2019-01-11T22:13:36.537Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ed/d6/3458d39cf4978f4ece846295e83daf5ece710ab0a4106774f7f7b3a68697/tqdm-4.29.1-py2.py3-none-any.whl", hash = "sha256:c9b9b5eeba13994a4c266aae7eef7aeeb0ba2973e431027e942b4faea139ef49", size = 46331, upload-time = "2019-01-11T22:13:30.285Z" },
+]
+
+[[package]]
+name = "types-entrypoints"
+version = "0.4.1.20260408"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/7a/e91f52f242d1388f1871f13c5cdfa1ebb5dd1f57dae916d971d46135906f/types_entrypoints-0.4.1.20260408.tar.gz", hash = "sha256:81bf6a87f378685c5f94cd8ba69b9d3d0f94721e16be0586314d1184a6b42d5a", size = 7910, upload-time = "2026-04-08T04:28:38.915Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8b/de/877a612147ef200bd176bba3301961b65884da2a9a17e8fcc24bb492a1c1/types_entrypoints-0.4.1.20260408-py3-none-any.whl", hash = "sha256:26b0bf6d75ca2ff81d7ed54424bd02bf8f1ad264ec21b40eb957ca6aabeebcd9", size = 7754, upload-time = "2026-04-08T04:28:37.818Z" },
+]
+
+[[package]]
+name = "types-gevent"
+version = "26.8.0.20260811"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "types-greenlet" },
+    { name = "types-psutil" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b6/65/2fe306d148c8bac9944641c606bff4a6beff5719b922897695bb742c9fda/types_gevent-26.8.0.20260811.tar.gz", hash = "sha256:f4b5cd46b4baf71621fe8d3f37f9a36b8d0e7bdd90a740d8a9f37a1327d16d14", size = 39064, upload-time = "2026-08-11T03:24:20.483Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6a/57/d0d281bd688942a0bef5f4d73266c51d991ccd67d1c9557540cc84bf520b/types_gevent-26.8.0.20260811-py3-none-any.whl", hash = "sha256:5f4e6087ec846dbaf7323b5268a41dac771d2fab94aced56504919347b0219e7", size = 55540, upload-time = "2026-08-11T03:24:19.437Z" },
+]
+
+[[package]]
+name = "types-greenlet"
+version = "3.5.0.20260518"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e4/58/ec7e4d35ce36557d7599d347c51632723e5f89af551af776d25bab7c605f/types_greenlet-3.5.0.20260518.tar.gz", hash = "sha256:2abc0b31a60d10244bba4a9f9e5d19b7254749b14ea85cb2f72eef282fab39f4", size = 9084, upload-time = "2026-05-18T06:03:08.352Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/1f/112ebbffe68c40af3bca8e948a9d2df66a53dd7b3124e031e3110fcba3e5/types_greenlet-3.5.0.20260518-py3-none-any.whl", hash = "sha256:ce8f2b59314ffd683648d8f7fc1eab7b7a36a0330adb4a054d0a2157b9624166", size = 8816, upload-time = "2026-05-18T06:03:07.06Z" },
+]
+
+[[package]]
+name = "types-paramiko"
+version = "5.0.0.20261021"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d0/a7/7db34c1210c2ad499b1032b6d604b445a180da788f3250ffa35040258c7c/types_paramiko-5.0.0.20261021.tar.gz", hash = "sha256:17c54761b448caa60cf31cdbb06944e24b841f218b2f301967c140c637ec21b2", size = 28793, upload-time = "2026-10-21T06:42:08.764Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/d6/d80512657293d66dcc686e3c529b861ed3f2360ad67d6a550ff954465ab0/types_paramiko-5.0.0.20261021-py3-none-any.whl", hash = "sha256:b3e72859ebc6983b668a5aa4e986f1e748454c4dc0c427b671bb93898be1289f", size = 37163, upload-time = "2026-10-21T06:42:07.795Z" },
+]
+
+[[package]]
+name = "types-psutil"
+version = "7.2.2.20261111"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9c/30/9eb9f10b074aa0cb3456ad3469716169d0af6de58096719f31cb065aac68/types_psutil-7.2.2.20261111.tar.gz", hash = "sha256:d677119c44fb80cc9be41d8ac731f08bf89974bb1daa49b6688665a9d7224f42", size = 27439, upload-time = "2026-11-11T08:32:33.155Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/c2/6a9d0b3e4f55ad008891dda1f9316b077f28c22274c58869f8047f7d6b74/types_psutil-7.2.2.20261111-py3-none-any.whl", hash = "sha256:054f7b635fc908d3d27e49e8d274fbfed115a1a859f2edeae17519c0238286a1", size = 33394, upload-time = "2026-11-11T08:32:32.097Z" },
+]
+
+[[package]]
+name = "types-pytz"
+version = "2026.3.1.20260727"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b1/cf/eae96172a036b942e0ad0ec49512108b4ef4b97cd6c2aed5677540a597e7/types_pytz-2026.3.1.20260727.tar.gz", hash = "sha256:4364075b6867dd15b210bb8c1d29727d609917129b45600defe1d4b3eda5ecb9", size = 10914, upload-time = "2026-07-27T05:36:32.389Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9c/24/a654176875944981c75516857cd8750600eeb9ff7fc07a2b82573619a57c/types_pytz-2026.3.1.20260727-py3-none-any.whl", hash = "sha256:42ac44e83645bfceb46597342c8fb8ec028a1407e2feae9c5c539986eab6b57a", size = 10132, upload-time = "2026-07-27T05:36:31.52Z" },
 ]
 
 [[package]]
