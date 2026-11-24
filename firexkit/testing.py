@@ -4,8 +4,8 @@ import contextlib
 import dataclasses
 import math
 import time
-from collections.abc import Iterable, Iterator
-from typing import Any, ClassVar
+from collections.abc import Callable, Iterable, Iterator
+from typing import Any, ClassVar, TypeVar
 from uuid import uuid4
 
 import celery._state
@@ -15,6 +15,8 @@ from celery import Celery
 from firexapp.engine.default_celery_config import FxEnvVars
 from firexkit.firex_celery import FireXCelery
 from firexkit.result import FxAsyncResult
+
+_ResultT = TypeVar("_ResultT")
 
 
 def ut_celery_app(*args, **kwargs) -> FireXCelery:
@@ -309,6 +311,7 @@ class UtBackend:
     client: UtClient
 
     thread_safe: bool = True
+    max_retries: int = 0
 
     READY_STATES: ClassVar[frozenset[str]] = celery.states.READY_STATES
     task_keyprefix: ClassVar[str] = "celery-task-meta-"
@@ -331,6 +334,31 @@ class UtBackend:
 
     def get_key_for_task(self, task_id: str) -> str:
         return self.task_keyprefix + task_id
+
+    def _get_task_meta_for(self, task_id: str) -> dict[str, object]:
+        # Celery 5.7 checks for an already-stored SUCCESS on worker loss. This
+        # stand-in keeps only states, not serialized result payloads.
+        state = self.client.get(self.get_key_for_task(task_id))
+        return {
+            "status": state.decode() if state is not None else celery.states.PENDING,
+            "result": None,
+        }
+
+    def _ensure_retryable(
+        self,
+        func: Callable[..., _ResultT],
+        *args: object,
+        fallback_exc: Callable[[str | None], Exception] | None = None,
+        fallback_msg: str | None = None,
+        max_retries: float | None = None,
+        **kwargs: object,
+    ) -> _ResultT:
+        """Run once, like a Celery backend with ``always_retry`` disabled.
+
+        In-memory operations have no transport failures to retry. Consume
+        Celery's retry controls without forwarding them to the operation.
+        """
+        return func(*args, **kwargs)
 
     # Mirror celery.backends.base.Backend's, through which a worker's controlling
     # process records how a task ended when the task's own process couldn't (e.g.

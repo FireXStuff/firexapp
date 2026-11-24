@@ -14,7 +14,7 @@ from billiard.pool import ApplyResult, TimeoutHandler
 from billiard.pool import Pool as BilliardPool
 from celery.contrib.testing.mocks import TaskMessage
 from celery.exceptions import Terminated, TimeLimitExceeded, WorkerLostError
-from celery.states import FAILURE, REVOKED
+from celery.states import FAILURE, REVOKED, SUCCESS
 from kombu.utils.imports import symbol_by_name
 
 from firexapp.events.model import TASK_REVOKE_REASON_KEY, RevokeDetails, RunStates
@@ -213,6 +213,48 @@ def test_a_task_whose_process_dies_stops_running(ut_app, task, pool):
 
     assert not _is_running(ut_app, request)
     assert _stored_state(ut_app, request) == FAILURE
+
+
+@pytest.mark.parametrize("acks_late", [False, True])
+def test_a_successful_task_is_not_failed_when_its_process_dies(
+    ut_app: FireXCelery,
+    ut_client: UtClient,
+    task: FireXTask,
+    pool: _Pool,
+    eventer: _Eventer,
+    acks_late: bool,
+) -> None:
+    task.acks_late = acks_late
+    request, _job = _start(ut_app, task, pool, eventer)
+    # The child stored its result, but died before reaching task_postrun.
+    ut_client.set(ut_app.backend.get_key_for_task(request.id), SUCCESS)
+
+    request.on_failure(_raised(WorkerLostError("Worker exited after storing success")))
+
+    assert _stored_state(ut_app, request) == SUCCESS
+    assert not _is_running(ut_app, request)
+    assert request.acknowledged
+    [succeeded] = [event for event in eventer.sent if event["type"] == "task-succeeded"]
+    assert succeeded["uuid"] == request.id
+    assert not any(event["type"] == "task-failed" for event in eventer.sent)
+
+
+def test_a_worker_loss_still_records_failure_when_metadata_cannot_be_read(
+    ut_app: FireXCelery, task: FireXTask, pool: _Pool, eventer: _Eventer
+) -> None:
+    request, _job = _start(ut_app, task, pool, eventer)
+
+    with mock.patch.object(
+        ut_app.backend,
+        "_get_task_meta_for",
+        side_effect=RuntimeError("backend unavailable"),
+    ):
+        request.on_failure(_raised(WorkerLostError("Worker exited prematurely")))
+
+    assert _stored_state(ut_app, request) == FAILURE
+    assert not _is_running(ut_app, request)
+    [failed] = [event for event in eventer.sent if event["type"] == "task-failed"]
+    assert failed["uuid"] == request.id
 
 
 def test_listeners_hear_a_task_whose_process_dies_is_complete(
