@@ -22,7 +22,7 @@ from urllib.parse import urljoin
 
 import celery.states
 import pydantic
-from billiard.einfo import ExceptionWithTraceback
+from billiard.einfo import ExceptionInfo
 from celery.app.task import Task
 from celery.backends.redis import RedisBackend
 from celery.exceptions import Terminated, WorkerLostError
@@ -414,7 +414,12 @@ class FireXTaskRequest(Request):
     # The controlling process' event loop is blocked while this waits on the backend.
     _BACKEND_TIMEOUT = 30
 
-    def on_failure(self, exc_info, send_failed_event=True, return_ok=False):
+    def on_failure(
+        self,
+        exc_info: ExceptionInfo,
+        send_failed_event: bool = True,
+        return_ok: bool = False,
+    ) -> None:
         try:
             return super().on_failure(
                 exc_info, send_failed_event=send_failed_event, return_ok=return_ok
@@ -422,7 +427,8 @@ class FireXTaskRequest(Request):
         finally:
             # After super(), as on a task's own process, where postrun follows the
             # result being stored.
-            if self._ended_without_postrun(exc_info.exception):
+            # The original exception class is retained regardless of transport wrapping.
+            if self._ended_without_postrun(exc_info.type):
                 self._stand_in_for_postrun()
 
     def _stand_in_for_postrun(self) -> None:
@@ -444,16 +450,16 @@ class FireXTaskRequest(Request):
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to stand in for postrun of task {self.id}: {e}")
 
-    def _ended_without_postrun(self, exc: BaseException) -> bool:
-        if isinstance(exc, ExceptionWithTraceback):
-            exc = exc.exc
+    def _ended_without_postrun(self, exc_type: type[BaseException] | None) -> bool:
+        if exc_type is None:
+            return False
         # The pool only reports these once the task's process has exited, or when the
         # task never made it to one. It reports TimeLimitExceeded *before* killing the
         # process, so that isn't one of them.
-        if isinstance(exc, WorkerLostError):
+        if issubclass(exc_type, WorkerLostError):
             # Unless celery requeues the task, to run again under the same id.
             return not (self.task.acks_late and self.task.reject_on_worker_lost)
-        return isinstance(exc, Terminated)
+        return issubclass(exc_type, Terminated)
 
 
 class FireXTask(Task):

@@ -24,6 +24,7 @@ from firexkit.firex_celery import (
     RunSoftTimeLimitSyncStep,
     _fx_freeze_for_fork,
     _fx_increase_run_soft_time_limit,
+    _fx_set_task_soft_time_limit,
     _request_run_time_reserve,
 )
 from firexkit.run_time import RunTimeReserve
@@ -492,6 +493,32 @@ class RequestRunTimeReserveTests(unittest.TestCase):
         self.assertIsNone(_request_run_time_reserve(request))
 
 
+@pytest.mark.parametrize("applied", [120.0, 0.0, None])
+def test_set_task_soft_time_limit_command_reply(applied):
+    setter = Mock(return_value=applied)
+    pool = SimpleNamespace(set_task_soft_time_limit=setter)
+    state = SimpleNamespace(consumer=SimpleNamespace(pool=pool))
+
+    reply = _fx_set_task_soft_time_limit(
+        state, task_id="task-1", soft_time_limit=120.0, increase_only=True
+    )
+
+    if applied is None:
+        assert reply == {"error": "Task task-1 is not running on this worker."}
+    else:
+        assert reply == {"ok": applied}
+    setter.assert_called_once_with("task-1", 120.0, increase_only=True)
+
+
+def test_set_task_soft_time_limit_command_reports_unsupported_pool():
+    state = SimpleNamespace(consumer=SimpleNamespace(pool=SimpleNamespace()))
+
+    assert _fx_set_task_soft_time_limit(state, task_id="task-1") == {
+        "error": "SimpleNamespace does not support changing the soft time limit"
+        " of running tasks."
+    }
+
+
 class IncreaseRunSoftTimeLimitCommandTests(unittest.TestCase):
     def create_state(self, active=(), reserved=(), pending=(), soft_timeout=100):
         """
@@ -640,7 +667,13 @@ class IncreaseRunSoftTimeLimitCommandTests(unittest.TestCase):
         state, _, active, reserved = self.create_state()
         state.consumer.pool = SimpleNamespace()
 
-        self.assertIn("error", self.run_command(state, active, reserved))
+        self.assertEqual(
+            {
+                "error": "SimpleNamespace does not support changing the soft time limit"
+                " of running tasks."
+            },
+            self.run_command(state, active, reserved),
+        )
 
 
 class ResolveRunRelativeTimeLimitTests(unittest.TestCase):

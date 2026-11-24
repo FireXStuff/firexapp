@@ -22,7 +22,7 @@ from celery.loaders.base import BaseLoader
 from celery.utils.log import get_task_logger
 from celery.worker.components import Hub
 from celery.worker.consumer import Consumer
-from celery.worker.control import control_command, nok, ok
+from celery.worker.control import control_command
 from kombu.asynchronous.timer import Entry
 from kombu.utils.objects import cached_property
 from typing_extensions import Self
@@ -1438,15 +1438,17 @@ def _fx_set_task_soft_time_limit(
     pool = state.consumer.pool
     set_soft_time_limit = getattr(pool, "set_task_soft_time_limit", None)
     if set_soft_time_limit is None:
-        return nok(
-            f"{type(pool).__name__} does not support changing the soft time limit"
-            f" of running tasks."
-        )
+        return {
+            "error": (
+                f"{type(pool).__name__} does not support changing the soft time limit"
+                " of running tasks."
+            )
+        }
     applied = set_soft_time_limit(task_id, soft_time_limit, increase_only=increase_only)
     if applied is None:
-        return nok(f"Task {task_id} is not running on this worker.")
+        return {"error": f"Task {task_id} is not running on this worker."}
     logger.info(f"Set soft_time_limit of running task {task_id} to {applied}s")
-    return ok(applied)
+    return {"ok": applied}
 
 
 def _request_run_time_reserve(request) -> float | None:
@@ -1491,11 +1493,13 @@ def _fx_increase_run_soft_time_limit(
     pool = state.consumer.pool
     apply_run_soft_time_limit = getattr(pool, "apply_run_soft_time_limit", None)
     if apply_run_soft_time_limit is None:
-        return nok(
-            f"{type(pool).__name__} does not support changing the soft time limit"
-            f" of running tasks."
-        )
-    return ok(apply_run_soft_time_limit(run_soft_time_limit))
+        return {
+            "error": (
+                f"{type(pool).__name__} does not support changing the soft time limit"
+                " of running tasks."
+            )
+        }
+    return {"ok": apply_run_soft_time_limit(run_soft_time_limit)}
 
 
 class RunSoftTimeLimitSyncStep(bootsteps.StartStopStep):

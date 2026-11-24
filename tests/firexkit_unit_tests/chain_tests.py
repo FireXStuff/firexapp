@@ -563,6 +563,40 @@ class TaskUtilTests(unittest.TestCase):
 
 
 class InjectArgsTest(unittest.TestCase):
+    def test_options_are_writable(self) -> None:
+        injected = InjectArgs(needed="stuff")
+        options: dict[str, object] = {"queue": "worker"}
+
+        injected.options = options
+
+        self.assertIs(injected.options, options)
+        self.assertIs(injected["options"], options)
+        self.assertEqual(injected.kwargs, {"needed": "stuff"})
+
+    def test_options_support_in_place_updates(self) -> None:
+        injected = InjectArgs()
+        options = injected.options
+        self.assertEqual(options, {})
+
+        injected.options["priority"] = 3
+        self.assertIs(injected.set(queue="worker"), injected)
+        injected.set_label("example")
+
+        self.assertIs(injected.options, options)
+        self.assertEqual(
+            options, {"priority": 3, "queue": "worker", "label": "example"}
+        )
+
+    def test_options_are_not_shared(self) -> None:
+        first = InjectArgs(first=1)
+        second = InjectArgs(second=2)
+
+        first.options["priority"] = 3
+
+        self.assertIsNot(first.options, second.options)
+        self.assertEqual(first.options, {"priority": 3})
+        self.assertEqual(second.options, {})
+
     def test_inject_in_middle_of_chain(self):
         test_app = ut_celery_app()
 

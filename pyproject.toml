@@ -105,6 +105,10 @@ test = [
     "coverage==5.5",
 ]
 
+[tool.uv.sources]
+# TEMPORARY: evaluate the local celery-types wheel; remove before merging.
+celery-types = { path = "../../../celery-types-fix/celery-types/dist/celery_types-0.26.0-py3-none-any.whl" }
+
 [tool.uv.build-backend]
 module-root = ""
 module-name = [

@@ -3,6 +3,7 @@ A task whose process dies never reaches its own postrun, so the worker's control
 process records that it has stopped running, and tells event listeners, instead.
 """
 
+import pickle
 import signal
 from time import monotonic
 from unittest import mock
@@ -12,7 +13,7 @@ from billiard.einfo import ExceptionInfo
 from billiard.pool import ApplyResult, TimeoutHandler
 from billiard.pool import Pool as BilliardPool
 from celery.contrib.testing.mocks import TaskMessage
-from celery.exceptions import WorkerLostError
+from celery.exceptions import Terminated, TimeLimitExceeded, WorkerLostError
 from celery.states import FAILURE, REVOKED
 from kombu.utils.imports import symbol_by_name
 
@@ -23,6 +24,14 @@ from firexkit.testing import UtClient
 
 # The pool process the task is handed to.
 _PID = 4242
+
+
+class _WorkerLostSubclass(WorkerLostError):
+    pass
+
+
+class _TerminatedSubclass(Terminated):
+    pass
 
 
 class _Pool:
@@ -130,6 +139,56 @@ def _raised(exc: BaseException) -> ExceptionInfo:
 
 def test_a_firex_task_has_its_process_death_seen_to(task):
     assert issubclass(symbol_by_name(task.Request), FireXTaskRequest)
+
+
+@pytest.mark.parametrize("serialized", [False, True], ids=["local", "serialized"])
+@pytest.mark.parametrize(
+    ("exc_type", "acks_late", "reject_on_worker_lost", "expected"),
+    [
+        (WorkerLostError, False, False, True),
+        (WorkerLostError, False, True, True),
+        (WorkerLostError, True, False, True),
+        (WorkerLostError, True, True, False),
+        (_WorkerLostSubclass, False, False, True),
+        (_WorkerLostSubclass, True, True, False),
+        (Terminated, False, False, True),
+        (Terminated, True, True, True),
+        (_TerminatedSubclass, False, False, True),
+        (_TerminatedSubclass, True, True, True),
+        (TimeLimitExceeded, False, False, False),
+        (RuntimeError, False, False, False),
+    ],
+)
+def test_only_process_exit_failures_stand_in_for_postrun(
+    ut_app: FireXCelery,
+    task: FireXTask,
+    pool: _Pool,
+    exc_type: type[BaseException],
+    acks_late: bool,
+    reject_on_worker_lost: bool,
+    expected: bool,
+    serialized: bool,
+) -> None:
+    task.acks_late = acks_late
+    task.reject_on_worker_lost = reject_on_worker_lost
+    request, _job = _start(ut_app, task, pool)
+    exc_info = _raised(exc_type("task process failure"))
+    if serialized:
+        # Billiard reconstructs the exception differently across process boundaries.
+        exc_info = pickle.loads(pickle.dumps(exc_info))
+        assert isinstance(exc_info, ExceptionInfo)
+
+    with mock.patch.object(request, "_stand_in_for_postrun") as stand_in:
+        request.on_failure(exc_info)
+
+    assert stand_in.call_count == int(expected)
+
+
+def test_no_exception_type_does_not_indicate_process_exit(
+    ut_app: FireXCelery, task: FireXTask, pool: _Pool
+) -> None:
+    request, _job = _start(ut_app, task, pool)
+    assert not request._ended_without_postrun(None)
 
 
 def test_a_task_killed_by_revoke_stops_running_once_its_process_exits(

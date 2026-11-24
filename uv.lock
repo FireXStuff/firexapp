@@ -184,14 +184,16 @@ redis = [
 [[package]]
 name = "celery-types"
 version = "0.26.0"
-source = { registry = "https://pypi.org/simple" }
+source = { path = "../../../celery-types-fix/celery-types/dist/celery_types-0.26.0-py3-none-any.whl" }
 dependencies = [
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fc/38/813dd7534e41682684d3a5c2cc4a8710e3acc51b364920b9c4d747c7b18f/celery_types-0.26.0.tar.gz", hash = "sha256:fa318136fdad83f83f1531deecd9fe664b5dfffff29f3c31e9120a46b8e3908f", size = 106210, upload-time = "2026-03-12T23:06:49.941Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d9/e5/c5ec98f7fd7817d077c9a5a5e705d54f74d4ca08ee3f14dee881c93c0511/celery_types-0.26.0-py3-none-any.whl", hash = "sha256:eb9da76f461786091970df466ec647d9a27956399852542cb6cab9309970f950", size = 211260, upload-time = "2026-03-12T23:06:48.588Z" },
+    { filename = "celery_types-0.26.0-py3-none-any.whl", hash = "sha256:ec7ce06b960d5ae7a6ca7e314e7abe74971531f56f1a135283f7edbdc72e787c" },
 ]
+
+[package.metadata]
+requires-dist = [{ name = "typing-extensions", specifier = ">=4.15.0,<5" }]
 
 [[package]]
 name = "certifi"
@@ -758,7 +760,7 @@ requires-dist = [
     { name = "bcrypt", specifier = "==4.1.3" },
     { name = "beautifulsoup4", specifier = "==4.15.0" },
     { name = "celery", extras = ["redis"], specifier = "==5.6.3" },
-    { name = "celery-types", specifier = "==0.26.0" },
+    { name = "celery-types", path = "../../../celery-types-fix/celery-types/dist/celery_types-0.26.0-py3-none-any.whl" },
     { name = "colorlog", specifier = "==2.10.0" },
     { name = "confluent-kafka", specifier = "==2.12.0" },
     { name = "cryptography", specifier = "==42.0.7" },

@@ -470,6 +470,7 @@ class InjectArgs(SignatureX):
         assert not args, "Inject args accepts no positional args."
         self.args = ()
         self.kwargs = kwargs
+        self.options = {}
 
     def clone(self, args=None, kwargs=None, **opts) -> "InjectArgs":
         assert not args, "InjectArgs accepts no positional args."
@@ -477,10 +478,6 @@ class InjectArgs(SignatureX):
 
     def __str__(self):
         return f"InjectArgs({', '.join(self.kwargs.keys())})"
-
-    @property
-    def options(self):
-        return {}
 
     def __or__(self, other) -> SignatureX:
         if isinstance(other, InjectArgs):

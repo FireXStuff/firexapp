@@ -10,6 +10,7 @@ from types import ModuleType
 from celery.utils.log import get_task_logger
 
 from firexapp.common import delimit2list
+from firexkit.celery_signals import TaskSignalConnections
 from firexkit.firexkit_common import REPLACEMENT_TASK_NAME_POSTFIX
 
 logger = get_task_logger(__name__)
@@ -114,27 +115,6 @@ def _get_plugin_module_name(plugin_file):
     return os.path.splitext(os.path.basename(plugin_file))[0]
 
 
-# there is no way of copying the signals without coupling with the internals of celery signals
-# noinspection PyProtectedMember
-def _get_signals_with_connections():
-    import celery.signals as sigs
-    from celery.utils.dispatch.signal import NONE_ID, Signal
-
-    # get all official signals
-    signals = [s for s in sigs.__dict__.values() if type(s) is Signal]
-    # only use the ones registered to specific microservices (as opposed to sender=None)
-    signals = [s for s in signals if len(s.receivers) > len(s._live_receivers(None))]
-
-    # now get the task specific registrations
-    def from_sender_only(sig):
-        return [k for k in sig.receivers if k[0][1] != NONE_ID]
-
-    signals = {s: from_sender_only(s) for s in signals}
-    signals = {s: k for s, k in signals.items() if k}
-
-    return signals
-
-
 class FxPluginRegistry:
     def __init__(self):
         # Every plugin file loaded so far, in increasing order of precedence, so that
@@ -147,7 +127,7 @@ class FxPluginRegistry:
         fx_app,
         original,
         name_postfix,
-        sigs,
+        sigs: TaskSignalConnections,
     ):
         new_name = original.name + name_postfix
         bound = inspect.ismethod(original.undecorated)
@@ -183,7 +163,7 @@ class FxPluginRegistry:
             base=inspect.getmro(original.__class__)[1],
             check_name_for_override_posfix=False,
             **options,
-        )(fun=func)
+        )(func)
 
         # Set on the instance rather than passed through 'options' above: celery puts
         # task options on the generated task *class*, but FireXTask.__init__ then
@@ -200,19 +180,7 @@ class FxPluginRegistry:
             new_task.report_meta = original.report_meta
 
         try:
-            # there is no way of copying the signals without coupling with the internals of celery signals
-            # noinspection PyProtectedMember
-            from celery.utils.dispatch.signal import _make_id
-
-            orig_task_id = _make_id(original)
-            for s, receivers in sigs.items():
-                for r in receivers:
-                    # format is ((id(receiver), id(sender)), ref(receiver))
-                    # locate any registered signal against the original microservice
-                    if r[0][1] == orig_task_id:
-                        # new entry only replaces the
-                        entry = ((r[0][0], _make_id(new_task)), r[1])
-                        s.receivers.append(entry)
+            sigs.copy_to(original, new_task)
         # Celery signal internals and third-party receivers can fail in arbitrary ways.
         except Exception as e:  # noqa: BLE001
             logger.error(
@@ -244,7 +212,7 @@ class FxPluginRegistry:
         fx_app,
         loaded_plugins: list[LoadedPlugin],
     ):
-        sigs = _get_signals_with_connections()
+        sigs = TaskSignalConnections.capture()
         overridden_short_names_to_long = _identify_duplicate_tasks(
             # Registration order matters: it's the tie-breaker for tasks whose
             # modules have equal priority, so this must not become a set.
