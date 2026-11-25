@@ -1,4 +1,3 @@
-# hack Celery AsyncResult generics e.g.AsyncResult[Optional[str]]
 from __future__ import annotations
 
 import contextlib
@@ -26,7 +25,6 @@ from celery.utils.log import get_task_logger
 import firexkit.broker
 from firexkit import inspect as fx_inspect
 from firexkit.firex_worker import FxWorkerHostName
-from firexkit.revoke import RevokedRequests
 from firexkit.run_time import (
     RunTimeReserve,
     describe_wait,
@@ -365,13 +363,7 @@ class FxAsyncResult(AsyncResult, Generic[ARR]):
         )
 
     def fx_is_revoked(self) -> bool:
-        # FIXME: some REVOKED checks did this before, is it still necessary?
-        # Celery 5.0.1 has bugs where revoked tasks end up in RETRY state. This should be safe here
-        # since FindFailureTest should never be re-tried.
-        #   or async_result.state == RETRY
-        return bool(
-            self.fx_get_state() == REVOKED or RevokedRequests.is_revoked_uuid(self.id)
-        )
+        return self.fx_get_state() == REVOKED
 
     def fx_is_ready(
         self,
@@ -380,11 +372,7 @@ class FxAsyncResult(AsyncResult, Generic[ARR]):
         if self._fx_terminal_state is not None:
             return True
         state = self.fx_get_state(timeout=timeout)
-        if state and (
-            state in self.backend.READY_STATES
-            or RevokedRequests.is_revoked_uuid(self.id)
-        ):
-            # nuts but this means PENDING can be terminal, sometimes!!
+        if state in self.backend.READY_STATES:
             self._fx_terminal_state = state
             return True
         # Forgetting deletes the entry the state is read back from, so a forgotten
@@ -523,13 +511,18 @@ class FxAsyncResult(AsyncResult, Generic[ARR]):
             ManyFxAsyncResults.fx_ars_from_single(self).wait_for_running(
                 max_wait=5 * 60
             )
-            raise ChainRevokedException(
+            # A root revoked before it ran has no postrun handler to shut down
+            # a synchronous submission. Preserve that distinction using the
+            # execution marker, not a PENDING state inferred from inspection.
+            revoked_exception = (
+                ChainRevokedException
+                if self.app.task_id_has_prerun(self.id)
+                else ChainRevokedPreRunException
+            )
+            raise revoked_exception(
                 task_id=self.id,
                 task_name=self.fx_get_name(),
             )
-        if result_state == PENDING:
-            # Pending tasks can be in revoke list. State will still be PENDING.
-            raise ChainRevokedPreRunException(self.id, self.fx_get_name())
         if result_state == FAILURE:
             raise _chain_interrupted_ex(self)
         return result_state
@@ -805,6 +798,19 @@ class ManyFxAsyncResults(Generic[K]):
     def as_dict(self) -> dict[K, FxAsyncResult]:
         return dict(self._fx_ars_by_key)
 
+    def add(self, key: K, ar: FxAsyncResult) -> None:
+        """
+        Add a result under a key not already used.
+
+        A get_as_completed iteration over these results waits on it too, unless the
+        iteration has already ended, e.g. when added while handling a result it
+        yielded. Not while iterating over these results themselves, as wait_for_all
+        does, e.g. from one of its callbacks.
+        """
+        if key in self._fx_ars_by_key:
+            raise ValueError(f"Already have a result keyed {key!r}")
+        self._fx_ars_by_key[key] = ar
+
     def revoke_non_ready(self, max_wait: int = 2 * 60) -> ManyFxAsyncResults:
         """
         returns FxAsyncResult that were revoked.
@@ -869,6 +875,8 @@ class ManyFxAsyncResults(Generic[K]):
         an iteration can't raise and then carry on waiting for the rest.
 
         poll_max_wait caps the time between checks for completed results.
+
+        Results added to these while iterating are waited on too (see add()).
         """
         for k, ar, ex in self._get_keyed_outcomes_as_completed(
             max_wait=max_wait,
@@ -894,9 +902,7 @@ class ManyFxAsyncResults(Generic[K]):
         exception that waiting on each result alone would have raised, which is
         None for a result that succeeded.
         """
-        # A copy, so that the caller's results are left intact.
-        remaining_ars: dict[K, FxAsyncResult] = dict(self._fx_ars_by_key)
-        if not remaining_ars:
+        if not self:
             return
 
         logger.debug(
@@ -908,7 +914,12 @@ class ManyFxAsyncResults(Generic[K]):
         start_time = time.monotonic()
         last_callback_time = {c.func: start_time for c in callbacks}
         zombie_check: _ZombieCheck | None = None
-        while remaining_ars:
+        # Kept rather than removing what's yielded, so that the caller's results are
+        # left intact, and so that any the caller adds in the meantime are seen.
+        yielded: set[K] = set()
+        while remaining_ars := {
+            k: ar for k, ar in self._fx_ars_by_key.items() if k not in yielded
+        }:
             # Only the first result still waited on is checked for being a zombie,
             # which is the one wait_for_all would be blocked on at this point. Each
             # check can take minutes, so checking every result doesn't scale.
@@ -948,7 +959,7 @@ class ManyFxAsyncResults(Generic[K]):
                         )
 
             for k, ar, ex in completed:
-                del remaining_ars[k]
+                yielded.add(k)
                 logger.debug(
                     f"--> {ar.fx_logging_name()} completed with state {ar.fx_get_state()}"
                     + (f" ({type(ex).__name__}: {ex})" if ex else "")
@@ -1112,10 +1123,7 @@ def _check_for_failure_in_parents(result: FxAsyncResult):
                 # continue in case we find a failed ancestor higher
                 # in the chain, since that's what we want to report.
 
-            if failed_ancestor is None and (
-                ancestor_state == REVOKED
-                or RevokedRequests.is_revoked_uuid(ancestor.id)
-            ):
+            if failed_ancestor is None and ancestor_state == REVOKED:
                 raise ChainRevokedException(
                     task_id=ancestor.id,
                     task_name=ancestor.fx_backend_get_name(),

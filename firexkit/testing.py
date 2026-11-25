@@ -336,10 +336,15 @@ class UtBackend:
         return self.task_keyprefix + task_id
 
     def _get_task_meta_for(self, task_id: str) -> dict[str, object]:
-        # Celery 5.7 checks for an already-stored SUCCESS on worker loss. This
-        # stand-in keeps only states, not serialized result payloads.
+        """Expose the state-only store as Celery's result metadata.
+
+        Celery checks this before recording a lost worker as a failure, since
+        the task may already have stored SUCCESS. Missing entries are PENDING,
+        just as they are in RedisBackend. This stand-in does not store results.
+        """
         state = self.client.get(self.get_key_for_task(task_id))
         return {
+            "task_id": task_id,
             "status": state.decode() if state is not None else celery.states.PENDING,
             "result": None,
         }
@@ -353,10 +358,12 @@ class UtBackend:
         max_retries: float | None = None,
         **kwargs: object,
     ) -> _ResultT:
-        """Run once, like a Celery backend with ``always_retry`` disabled.
+        """Run a backend operation, without retrying in-memory store failures.
 
-        In-memory operations have no transport failures to retry. Consume
-        Celery's retry controls without forwarding them to the operation.
+        Consume Celery's retry-policy options rather than passing them to the
+        operation. Like a real backend with retries disabled, return its result
+        or propagate its original exception; an error must not look like a
+        successful lookup of a missing result.
         """
         return func(*args, **kwargs)
 

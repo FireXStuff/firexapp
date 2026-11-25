@@ -440,7 +440,7 @@ class FireXTaskRequest(Request):
             app.send_task_completion_events(
                 self.id,
                 self.send_event,
-                # Not AsyncResult.fx_is_revoked(), which can wait on every worker.
+                # Use this request's local revoke flags after its process exits.
                 revoked=self._already_revoked or self.id in worker_state.revoked,
                 actual_runtime=self.task.duration(
                     self.id, timeout=self._BACKEND_TIMEOUT
@@ -471,6 +471,16 @@ class FireXTask(Task):
     AUTO_QUEUE = AUTO_QUEUE
 
     Request = FireXTaskRequest
+
+    # Celery 5.7 binds app time-limit defaults onto each task. Keep them as worker
+    # defaults instead: FireX uses None to distinguish those from explicit limits
+    # when resolving run-relative reserves and extending a run's time budget.
+    # Otherwise the inherited number also overrides --soft_time_limit at dispatch.
+    from_config = tuple(
+        (attr, setting)
+        for attr, setting in Task.from_config
+        if attr not in {"time_limit", "soft_time_limit"}
+    )
 
     # prevent clients from needing to know about bag_of_goodes module.
     AutoInject = AutoInject
@@ -512,7 +522,6 @@ class FireXTask(Task):
 
         self.undecorated = undecorate(self)
         self.sig: inspect.Signature = _get_signature_with_resolved_annotations(self.run)
-        log_unvalidatable_annotations(self.name, self.sig)
 
         _task_return_keys = self._get_task_return_keys()
         _decorated_return_keys = getattr(
@@ -553,6 +562,13 @@ class FireXTask(Task):
         # or None when the current task is not an override.
         self.orig: FireXTask | None = None
         self.backend: RedisBackend
+
+        # Only a task that validates ever consults its annotations, so don't pay for
+        # classifying the rest. An override that inherits validation from the task it
+        # overrides can't know that yet (orig is set later), so its annotations are
+        # classified on first use instead.
+        if self.get_pydantic_validate() != ValidateArgs.DISABLED:
+            log_unvalidatable_annotations(self.name, self.sig)
 
     @property
     def return_keys(self) -> tuple[str, ...]:

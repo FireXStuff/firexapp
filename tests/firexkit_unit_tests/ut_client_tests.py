@@ -1,4 +1,7 @@
+from unittest import TestCase, mock
+
 import pytest
+from celery.exceptions import BackendGetMetaError
 from celery.states import FAILURE, PENDING, REVOKED, STARTED, SUCCESS
 from redis.connection import Encoder
 
@@ -35,6 +38,7 @@ def test_backend_reads_stored_state_as_task_metadata(stored_state: str | None) -
         client.set(backend.get_key_for_task("task-id"), stored_state)
 
     assert backend._get_task_meta_for("task-id") == {
+        "task_id": "task-id",
         "status": stored_state if stored_state is not None else PENDING,
         "result": None,
     }
@@ -81,3 +85,24 @@ def test_backend_retry_helper_does_not_retry_or_swallow_errors() -> None:
         )
 
     assert calls == ["task-id"]
+
+
+class UtBackendTests(TestCase):
+    def test_lookup_errors_are_not_disguised_as_missing_results(self):
+        backend = UtBackend(UtClient())
+        failure = RuntimeError("store unavailable")
+
+        with (
+            mock.patch.object(backend.client, "get", side_effect=failure) as get,
+            self.assertRaises(RuntimeError) as raised,
+        ):
+            backend._ensure_retryable(
+                backend._get_task_meta_for,
+                task_id="task-id",
+                fallback_exc=BackendGetMetaError,
+                fallback_msg="failed to get meta",
+                max_retries=3,
+            )
+
+        self.assertIs(raised.exception, failure)
+        get.assert_called_once_with(backend.get_key_for_task("task-id"))

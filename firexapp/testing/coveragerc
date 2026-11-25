@@ -1,0 +1,41 @@
+# Coverage configuration for integration test runs. Its path reaches every
+# measured process as COV_CORE_CONFIG, so everything that governs what gets
+# measured has to live here rather than on a command line -- a worker three
+# hops away has no command line of ours to read.
+#
+# See firexapp.subprocess_coverage.
+
+[run]
+branch = True
+
+# Each process writes its own '.coverage.<hostname>.<pid>.<random>' beside the
+# configured data file, which 'coverage combine' merges once the run is over.
+# Without this the processes would overwrite each other's results.
+parallel = True
+
+# By package rather than by directory: a worker on another host resolves
+# FireX through its own path, and source_pkgs matches wherever the package
+# turned out to be imported from. Add to this when a new top-level FireX
+# package should be measured.
+source_pkgs =
+    firexapp
+    firexkit
+    firex_cisco
+    microservices
+    services
+
+# Not */lib/*: source_pkgs already keeps measurement to FireX's own packages,
+# and where FireX isn't an editable install -- CI's staging venvs -- all of it
+# is under lib/python3.x/site-packages.
+omit =
+    */tests/integration_tests/*
+
+# Most processes measure only part of what they run: pool children and
+# in-process measurement start after the FireX packages were imported, and a
+# process needn't import every package at all. So these warnings are expected
+# rather than a sign of trouble. pytest_cov.embed turns the same ones off for
+# the processes the coverage variables start.
+disable_warnings =
+    module-not-measured
+    module-not-imported
+    no-data-collected
