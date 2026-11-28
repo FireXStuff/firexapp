@@ -7,7 +7,7 @@ experiments are retained as historical evidence, not a current diagnostic
 baseline or completion report. Subsequent compatibility work does not mean the
 larger boundary proposal has been completed. The scope revision below governs
 further implementation; the latest verified environment and results are the
-**2026-11-28 coverage-tooling merge checkpoint in section 1**.
+**2026-11-28 Pyrefly 1.5 upgrade checkpoint in section 1**.
 
 The team's governing decision is:
 
@@ -94,7 +94,46 @@ not design new compatibility layers solely for older Python versions.
 
 ## 1. Environment and diagnostic inventories
 
-### Current checkpoint — 2026-11-28, coverage-tooling master merge
+### Current checkpoint — 2026-11-28, Pyrefly 1.5 upgrade
+
+Updated the dependency pin and lockfile from **Pyrefly 1.4.1 to 1.5.0** and
+synced the Python 3.12 environment. This is the only locked/installed package
+version change in this upgrade. The local celery-types wheel, other dependency
+pins, strict production-only scope, warning threshold, and checker target are
+unchanged. Coverage remains **7.16.0** and pytest-cov **6.3.0**.
+
+| Checker, same production sources/configuration | Errors | Warnings | Total | Modules |
+| --- | ---: | ---: | ---: | ---: |
+| Pyrefly 1.4.1, immediately before this upgrade | 2,142 | 19 | 2,161 | 93 |
+| Pyrefly 1.5.0 | **2,141** | **19** | **2,160** | **93** |
+
+The net reduction of one error is a checker change, not a source-code fix.
+Comparison by source location, diagnostic kind, and severity shows:
+
+- Two newly reported `instance-var-assign` errors: the class assignments to
+  `QoS.restore_at_shutdown` in `firexapp/engine/default_celery_config.py:27` and
+  `Hub.requires` in `firexkit/firex_celery.py:188`. Investigate these at the
+  framework boundary; neither is suppressed or repaired in this tool upgrade.
+- The existing `FxAsyncResult.app` override error in `firexkit/result.py:193`
+  is reclassified from `bad-override-mutable-attribute` to `bad-override`.
+- Three diagnostics are no longer reported: abstract `ReportGenerator`
+  instantiation in `firexapp/submit/reporting.py:68`, the `dataclasses.asdict`
+  argument in `firexkit/task.py:2380`, and the boolean `.encode` access in
+  `firexkit/testing.py:125`. Their source code has not changed.
+
+Verification: **181 focused behavioral tests and 67 subtests passed**, with the
+same three duplicate-task-name warnings as before the upgrade. The factory
+fixture still passes with exactly six expected negative diagnostics and no
+unexpected ones; the signal adapter and focused signal tests have zero.
+Whole-tree Ruff lint/format, lock freshness, dependency compatibility, and Git
+whitespace checks pass. The ordinary production check still exits nonzero for
+the outstanding typing debt; no ignores, suppressions, or baseline were added.
+
+Before/after inventories, diagnostic comparison, dependency-preservation
+evidence, and check logs:
+`/tmp/.smx-bkrzyk/firexapp-pyrefly15-f452yvpm` (or `/host_tmp` equivalent).
+
+### Previous checkpoint — 2026-11-28, coverage-tooling master merge
 
 Merged fetched master **`cb562b5`** into `pyrefly-celery-boundary`; the project
 version is now **5.7.262**. The process-info and shutdown-timezone fixes already

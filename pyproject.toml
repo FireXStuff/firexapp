@@ -43,7 +43,7 @@ dependencies = [
     "paramiko==5.0.0",
     "psutil==7.2.2",
     "pydantic==2.13.0",
-    "pyrefly==1.4.1",
+    "pyrefly==1.5.0",
     "python-Levenshtein==0.25.1",
     "python-socketio==5.3.0",
     "pytz==2026.3.post1",
