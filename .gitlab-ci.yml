@@ -71,6 +71,8 @@ test-unit:
     # separate process so their global registrations cannot affect app tests.
     - uv run --locked --group test coverage run --append -m unittest discover -s tests/firexkit_unit_tests -p "*_tests.py"
     - uv run --locked --group test coverage run --append -m unittest discover -s tests/firex_flame_unit_tests -p "*_tests.py"
+    # unittest discovery skips this fixture-based pytest suite.
+    - uv run --locked --group test --group dev coverage run --append -m pytest tests/unit_tests/subprocess_tests.py -k 'not TestProcStats'
   artifacts:
     paths:
       - .coverage
