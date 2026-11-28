@@ -3,10 +3,17 @@ The check_output/check_call/run wrappers around subprocess.
 """
 
 import os
+import signal
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import psutil
 import pytest
+from billiard.exceptions import SoftTimeLimitExceeded
 
 from firexapp import firex_subprocess
 from firexapp.firex_subprocess import CommandFailed, ProcStats
@@ -61,6 +68,110 @@ class TestCheckOutput:
         with pytest.raises(FireXInactivityTimeoutExpired) as exc_info:
             firex_subprocess.check_output("cat", inactivity_timeout=1)
         assert exc_info.value.stdout is not None
+
+
+@pytest.mark.parametrize(
+    "ignore_sigterm,logging_fails",
+    [(False, False), (True, False), (True, True)],
+)
+def test_external_cancellation_stops_writers_before_stage_cleanup(
+    tmp_path, monkeypatch, ignore_sigterm, logging_fails
+):
+    writer_code = """
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+stage = Path(sys.argv[1])
+if sys.argv[2] == '1':
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with (stage / 'writes').open('a') as output:
+    output.write('started\\n')
+    output.flush()
+    (stage / 'writer.pid').write_text(f'{os.getpid()} {os.getppid()}')
+    while True:
+        output.write('writing\\n')
+        output.flush()
+        time.sleep(0.01)
+"""
+    parent_code = (
+        "import subprocess, sys; "
+        "subprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]], check=True)"
+    )
+    cancellation = SoftTimeLimitExceeded("external cancellation")
+    stop = threading.Event()
+    pids = []
+
+    def interrupt(_signum, _frame):
+        raise cancellation
+
+    def cancel_after_writer_starts(stage):
+        deadline = time.monotonic() + 5
+        while not stop.wait(0.01) and time.monotonic() < deadline:
+            try:
+                started_pids = (stage / "writer.pid").read_text().split()
+            except FileNotFoundError:
+                continue
+            if len(started_pids) == 2:
+                pids.extend(map(int, started_pids))
+                os.kill(os.getpid(), signal.SIGUSR1)
+                return
+
+    if logging_fails:
+
+        def fail_logging(*_args, **_kwargs):
+            raise RuntimeError("logging failed during cancellation")
+
+        monkeypatch.setattr(firex_subprocess, "send_flame_subprocess_end", fail_logging)
+        monkeypatch.setattr(firex_subprocess.logger, "exception", fail_logging)
+
+    previous_handler = signal.signal(signal.SIGUSR1, interrupt)
+    with TemporaryDirectory(dir=tmp_path) as temporary_stage:
+        stage = Path(temporary_stage)
+        canceller = threading.Thread(target=cancel_after_writer_starts, args=(stage,))
+        canceller.start()
+        started = time.monotonic()
+        try:
+            with pytest.raises(SoftTimeLimitExceeded) as raised:
+                firex_subprocess.check_output(
+                    [
+                        sys.executable,
+                        "-c",
+                        parent_code,
+                        writer_code,
+                        str(stage),
+                        str(int(ignore_sigterm)),
+                    ],
+                    timeout=10,
+                )
+            assert raised.value is cancellation
+            assert time.monotonic() - started < 12
+            assert len(pids) == 2
+            for pid in pids:
+                try:
+                    process = psutil.Process(pid)
+                    assert (
+                        not process.is_running()
+                        or process.status() == psutil.STATUS_ZOMBIE
+                    )
+                except psutil.NoSuchProcess:
+                    pass
+            written = (stage / "writes").read_text()
+            time.sleep(0.05)
+            assert (stage / "writes").read_text() == written
+        finally:
+            stop.set()
+            canceller.join(timeout=2)
+            signal.signal(signal.SIGUSR1, previous_handler)
+            # Also clean up when exercising a regressed implementation.
+            for pid in pids:
+                try:
+                    psutil.Process(pid).kill()
+                except psutil.NoSuchProcess:
+                    pass
+    assert not stage.exists()
 
 
 class TestCheckCall:

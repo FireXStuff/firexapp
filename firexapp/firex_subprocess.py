@@ -10,6 +10,7 @@ import tempfile
 import time
 import urllib.parse
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import Enum, auto
 from socket import gethostname
@@ -64,6 +65,34 @@ class ProcStats:
 
 class CommandFailed(firex_exceptions.FireXCalledProcessError):
     pass
+
+
+def _stop_cancelled_process_tree(proc):
+    """Stop writers before cancellation unwinds the caller's staging directories."""
+    try:
+        processes = proc.children(recursive=True)
+    except psutil.NoSuchProcess:
+        return
+    except psutil.AccessDenied:
+        processes = []
+    processes.append(proc)
+
+    # Signal the whole tree before waiting: waiting for the parent first leaves
+    # descendants writing into directories the interrupted caller may remove.
+    for process in reversed(processes):
+        try:
+            process.terminate()
+        except (psutil.AccessDenied, psutil.NoSuchProcess):
+            pass
+    _, alive = psutil.wait_procs(processes, timeout=2)
+    for process in alive:
+        try:
+            process.kill()
+        except (psutil.AccessDenied, psutil.NoSuchProcess):
+            pass
+    _, alive = psutil.wait_procs(alive, timeout=5)
+    if alive:
+        logger.warning("Cancelled command processes did not exit: %s", alive)
 
 
 class _SubprocessRunnerType(Enum):
@@ -578,6 +607,7 @@ def _subprocess_runner(
     slow_process = hung_process = False
     with f:
         p = output = None
+        interrupted = False
         try:
             # Run the command
             p = psutil.Popen(
@@ -715,28 +745,45 @@ def _subprocess_runner(
                 raise firex_exceptions.FireXInactivityTimeoutExpired(
                     cmd, inactivity_timeout, output=output, stderr=output
                 )
+        except BaseException:
+            interrupted = True
+            if p is not None:
+                try:
+                    _stop_cancelled_process_tree(p)
+                except BaseException:
+                    # Cleanup must not replace cancellation with an unrelated
+                    # process-inspection or logging failure.
+                    with suppress(BaseException):
+                        logger.exception("Unable to stop interrupted command cleanly")
+            raise
         finally:
-            if log_level is not None:
-                send_flame_subprocess_end(
-                    flame_subprocess_id=subprocess_id,
-                    hung_process=hung_process,
-                    slow_process=slow_process,
-                    output=output,
-                    chars=chars,
-                    returncode=getattr(p, "returncode", None),
-                )
-                _hide_live_file_monitor_element()
+            try:
+                if log_level is not None:
+                    send_flame_subprocess_end(
+                        flame_subprocess_id=subprocess_id,
+                        hung_process=hung_process,
+                        slow_process=slow_process,
+                        output=output,
+                        chars=chars,
+                        returncode=getattr(p, "returncode", None),
+                    )
+                    _hide_live_file_monitor_element()
 
-            if p and p.stdin:
-                p.stdin.close()
+                if p and p.stdin:
+                    p.stdin.close()
 
-            # Copy output file
-            if (
-                copy_file_path is not None
-                and not os.path.isfile(copy_file_path)
-                and os.path.isfile(filename)
-            ):
-                shutil.copyfile(filename, copy_file_path)
+                # Copy output file
+                if (
+                    copy_file_path is not None
+                    and not os.path.isfile(copy_file_path)
+                    and os.path.isfile(filename)
+                ):
+                    shutil.copyfile(filename, copy_file_path)
+            except BaseException:
+                if not interrupted:
+                    raise
+                with suppress(BaseException):
+                    logger.exception("Unable to finalize interrupted command logging")
 
     # Attempt to remove the temporary file
     if not file:
