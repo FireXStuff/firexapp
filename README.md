@@ -7,8 +7,22 @@ frontend resource package.
 
 ## Development Python
 
-Python 3.12 is the default local development interpreter, configured in
-`.python-version`.
+Python 3.14 is the default local development interpreter, configured in
+`.python-version`. Python 3.10 remains the minimum supported version; keep shared
+source syntax and APIs compatible with it. Ruff and Pyrefly target Python 3.10.
+
+CI uses `registry.gitlab.com/firexstuff/firexapp:3.14`. Unit tests, documentation,
+and integration tests run only on Python 3.14; there is no Python 3.10
+compatibility test job.
+
+To run unit tests:
+
+```console
+uv run --locked --group test python -m pytest tests/unit_tests -k 'not TestProcStats'
+```
+
+Run each unit-test tree in a separate process, as CI does, to isolate Celery task
+registrations.
 
 ## Releases
 

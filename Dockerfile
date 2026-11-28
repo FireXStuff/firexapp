@@ -1,4 +1,4 @@
-FROM docker.io/library/python:3.12-slim-trixie
+FROM docker.io/library/python:3.14-slim-trixie
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.19 /uv /uvx /usr/local/bin/
 

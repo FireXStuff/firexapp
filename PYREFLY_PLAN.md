@@ -6,8 +6,9 @@ Original investigation snapshot: **2026-11-19**. The original inventories and
 experiments are retained as historical evidence, not a current diagnostic
 baseline or completion report. Subsequent compatibility work does not mean the
 larger boundary proposal has been completed. The scope revision below governs
-further implementation; the latest verified environment and results are the
-**2026-11-28 Pyrefly 1.5 upgrade checkpoint in section 1**.
+further implementation. Current runtime settings are described in the
+**2026-11-28 Python 3.14 compatibility revision below**. The older diagnostic
+inventories remain historical.
 
 The team's governing decision is:
 
@@ -65,7 +66,21 @@ Constraints carried forward:
 - Preserve existing runtime behavior unless an actual behavior correction is
   explicitly identified, reviewed, and tested as such.
 
-### Target revision — 2026-11-26: Python 3.12
+### Target revision — 2026-11-28: Python 3.14 with Python 3.10 compatibility
+
+Python 3.14 is now the default development and CI runtime. Python 3.10 remains
+supported, so Ruff and Pyrefly target 3.10 for shared syntax and standard-library
+APIs. This supersedes the 3.12-only design guidance below; do not introduce newer
+syntax or APIs without a Python 3.10-compatible implementation.
+Runtime testing and CI are limited to Python 3.14; Python 3.10 compatibility
+tests are not part of this upgrade, at the user's request.
+
+The `celery-types` dependency and machine-local wheel override have been removed
+at the user's request. Earlier stub inventories and diagnostic totals describe
+the previous environment, not the current one. Do not restore the override or
+claim the existing static typing debt is resolved. Pyrefly remains outside CI.
+
+### Previous target revision — 2026-11-26: Python 3.12
 
 This records the original target decision. The November 28 checkpoint below
 uses an actual Python 3.12 environment, not the earlier 3.10 environment with

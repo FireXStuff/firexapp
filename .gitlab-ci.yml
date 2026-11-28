@@ -1,12 +1,13 @@
 variables:
   UV_CACHE_DIR: "$CI_PROJECT_DIR/.cache/uv"
+  UV_PYTHON: "3.14"
   UV_PYTHON_DOWNLOADS: "never"
   NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/.cache/npm"
   firex_base_logging_dir: "$CI_PROJECT_DIR/flow_test_results"
 
 cache:
-  # Start a fresh cache namespace after the CI image/user change.
-  key: firexapp-py312-debian-v1
+  # Start a fresh cache namespace for the Python 3.14 image.
+  key: "firexapp-py${UV_PYTHON}-debian-v1"
   paths:
     - .cache/uv/
     - .cache/npm/
@@ -18,7 +19,7 @@ stages:
   - update-docs
 
 default:
-  image: "${CI_REGISTRY}/firexstuff/firexapp:latest"
+  image: "registry.gitlab.com/firexstuff/firexapp:3.14"
   before_script:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - uv --version
@@ -66,13 +67,13 @@ test-unit:
   stage: test
   script:
     - redis-server --version
-    - uv run --locked --group test coverage run -m unittest discover -s tests/unit_tests -p "*_tests.py"
+    - uv run --locked --group test python --version
+    # pytest includes both unittest cases and fixture-based regression tests.
+    - uv run --locked --group test coverage run -m pytest tests/unit_tests -k 'not TestProcStats'
     # FireXKit tests define intentionally invalid Celery tasks. Run them in a
     # separate process so their global registrations cannot affect app tests.
-    - uv run --locked --group test coverage run --append -m unittest discover -s tests/firexkit_unit_tests -p "*_tests.py"
-    - uv run --locked --group test coverage run --append -m unittest discover -s tests/firex_flame_unit_tests -p "*_tests.py"
-    # unittest discovery skips this fixture-based pytest suite.
-    - uv run --locked --group test --group dev coverage run --append -m pytest tests/unit_tests/subprocess_tests.py -k 'not TestProcStats'
+    - uv run --locked --group test coverage run --append -m pytest tests/firexkit_unit_tests
+    - uv run --locked --group test coverage run --append -m pytest tests/firex_flame_unit_tests
   artifacts:
     paths:
       - .coverage
