@@ -94,7 +94,8 @@ def launch_background_shutdown(
     # The submit process may already have started shutdown (for example, on
     # SIGINT) and directly caused the root to enter its revoke postrun.
     try:
-        if _run_shutdown_lock(logs_dir).expiration > datetime.now():
+        expiration = _run_shutdown_lock(logs_dir).expiration
+        if expiration > datetime.now(tz=expiration.tzinfo):
             logger.debug("Run shutdown already has an owner. Skipping launch.")
             return None
     except FileNotFoundError:

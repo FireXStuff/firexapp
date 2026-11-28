@@ -8,6 +8,8 @@ workers and tracking services.
 import errno
 import logging
 import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
@@ -125,6 +127,25 @@ def test_shutdown_launch_skips_a_run_with_an_active_shutdown(tmp_path, flaky_for
         assert launch_background_shutdown(logs_dir, reason="Root postrun") is None
 
     assert fork.calls == 0
+
+
+@pytest.mark.parametrize("tz", [None, timezone.utc])
+def test_shutdown_compares_lock_expiration_in_its_timezone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tz: timezone | None
+) -> None:
+    expiration = datetime.now(tz=tz) + timedelta(minutes=5)
+    monkeypatch.setattr(
+        shutdown,
+        "_run_shutdown_lock",
+        lambda _: SimpleNamespace(expiration=expiration),
+    )
+    monkeypatch.setattr(
+        shutdown,
+        "_launch_shutdown_subprocess_with_retries",
+        lambda *_: pytest.fail("An unexpired shutdown lock must prevent launch"),
+    )
+
+    assert launch_background_shutdown(str(tmp_path), reason="Root postrun") is None
 
 
 @pytest.mark.parametrize("already_revoked", [False, True])

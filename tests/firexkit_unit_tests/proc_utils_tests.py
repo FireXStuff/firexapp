@@ -109,6 +109,24 @@ def _proc_info(proc: psutil.Process) -> _OsProcInfo:
     return info
 
 
+@pytest.mark.parametrize("cmdline", [None, [], ["python"]])
+def test_psutil_cmdline_is_normalized_without_mutating_input(
+    cmdline: list[str] | None,
+) -> None:
+    raw = {
+        "pid": 123,
+        "username": getuser(),
+        "name": "python",
+        "cmdline": cmdline,
+        "create_time": 1.0,
+    }
+
+    info = _OsProcInfo.create_from_psutil_dict(raw, now=2.0)
+
+    assert info.cmdline == (cmdline or [])
+    assert raw["cmdline"] is cmdline
+
+
 def _defunct_children(submit: psutil.Process) -> dict[str, _OsProcInfo]:
     infos = [_proc_info(child) for child in submit.children()]
     return {info.name: info for info in infos if info.is_defunct()}

@@ -537,8 +537,10 @@ class _OsProcInfo:
     def create_from_psutil_dict(
         psutil_info: dict[str, Any], now: float
     ) -> "_OsProcInfo":
-        # could assert _PROC_KEYS in proc_info
-        return _OsProcInfo(now=now, **psutil_info)
+        # psutil can report None for an unavailable cmdline, including zombies.
+        # Keep the process-info contract consistent without modifying its input.
+        proc_info = psutil_info | {"cmdline": psutil_info["cmdline"] or []}
+        return _OsProcInfo(now=now, **proc_info)
 
     @staticmethod
     def get_ps_cmd() -> str:
