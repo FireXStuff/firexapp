@@ -7,7 +7,7 @@ experiments are retained as historical evidence, not a current diagnostic
 baseline or completion report. Subsequent compatibility work does not mean the
 larger boundary proposal has been completed. The scope revision below governs
 further implementation; the latest verified environment and results are the
-**2026-11-28 master-merge and stash-recovery checkpoint in section 1**.
+**2026-11-28 coverage-tooling merge checkpoint in section 1**.
 
 The team's governing decision is:
 
@@ -94,7 +94,39 @@ not design new compatibility layers solely for older Python versions.
 
 ## 1. Environment and diagnostic inventories
 
-### Current checkpoint — 2026-11-28, master merge and stash recovery
+### Current checkpoint — 2026-11-28, coverage-tooling master merge
+
+Merged fetched master **`cb562b5`** into `pyrefly-celery-boundary`; the project
+version is now **5.7.262**. The process-info and shutdown-timezone fixes already
+present on this branch are now also upstream on master. Retained the branch's
+production dependency pins, local celery-types wheel, Python 3.12 target,
+strictness, and production-only checking scope.
+
+The test group now uses **pytest-cov 6.3.0** while **coverage stays at 7.16.0**.
+This retains the existing `COV_CORE_*` subprocess startup contract; migrating
+that contract to pytest-cov 7 is not part of this merge.
+
+The latest stash, **`61431b8`**, had already been recovered in **`4043540`**.
+Verified its factory changes and behavioral tests were present, its checker
+target was retained, and its CLI helper/cases were covered by the current single
+implementation and existing tests. Reconciled the stash without reintroducing
+the obsolete duplicate helper or reverting newer plan/master changes. Removed
+only that latest, redundant stash; the two older stashes remain. A Git bundle
+and stash patches were saved before the operation.
+
+Verification: **181 behavioral tests and 67 subtests passed** across the factory,
+plugins, CLI, shutdown, worker, and subprocess-coverage checks. Pytest emitted
+three duplicate-task-name warnings. The static factory fixture passes with
+exactly six expected diagnostics; the signal adapter and focused signal tests
+have zero. The strict production inventory remains **2,142 errors and 19
+warnings (2,161 diagnostics; 93 modules)**. Ruff lint/format, lock freshness,
+dependency compatibility, and whitespace checks pass.
+
+Backup, diagnostic reports, and verification logs:
+`/tmp/.smx-bkrzyk/firexapp-typing-resume-ykfv9l06` (or `/host_tmp` equivalent).
+The separate Cisco FireX checkout was not changed.
+
+### Previous checkpoint — 2026-11-28, master merge and stash recovery
 
 Fast-forwarded local master to fetched `5e23649` and merged it into
 `pyrefly-celery-boundary` in **`3130f49`** (typing parent `49e09dd`). The project

@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "firexapp"
-version = "5.7.261"
+version = "5.7.262"
 description = "Core firex application libraries"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -106,8 +106,8 @@ integration = []
 test = [
     # Python 3.12-compatible coverage tooling.
     "coverage==7.16.0",
-    # Provides the COV_CORE_* subprocess startup hook used by FireX.
-    "pytest-cov==4.1.0",
+    # Keep the COV_CORE_* startup hook removed in pytest-cov 7.
+    "pytest-cov==6.3.0",
 ]
 
 [tool.uv.sources]
