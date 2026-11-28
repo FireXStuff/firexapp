@@ -33,7 +33,9 @@ else:
     file_manager = ExitStack()
     atexit.register(file_manager.close)
     UI_RESOURCE_DIR = str(
-        file_manager.enter_context(importlib_resources.files("firex_flame_ui"))
+        file_manager.enter_context(
+            importlib_resources.as_file(importlib_resources.files("firex_flame_ui"))
+        )
     )
 
 REL_UI_RESOURCE_PATH = "/ui"

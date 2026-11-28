@@ -17,11 +17,12 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: POSIX :: Linux",
 ]
 dependencies = [
     "distlib",
-    "confluent-kafka==2.12.0",
+    "confluent-kafka==2.13.2",
     "lxml",
     "tqdm<=4.29.1",
     "unittest-xml-reporting",
@@ -30,13 +31,14 @@ dependencies = [
     "hiredis",
     "celery[redis]==5.7.0",
     "psutil",
-    "python-Levenshtein",
+    "python-Levenshtein==0.27.3",
     "entrypoints",
     "colorlog==2.10.0",
     "beautifulsoup4",
     "detach3k",
     "pytz",
-    "rapidfuzz==3.8.1",
+    # RapidFuzz 3.14.6 drops Python 3.10 support.
+    "rapidfuzz==3.14.5",
     "SQLAlchemy<2",
     "Flask==3.1.0",
     "Flask-AutoIndex==0.6.6",
@@ -85,7 +87,7 @@ flame_launcher = "firex_flame.launcher:FlameLauncher"
 
 [dependency-groups]
 test = [
-    # Python 3.12-compatible coverage tooling.
+    # Coverage tooling shared by Python 3.10 and 3.14.
     "coverage==7.16.0",
     # Keep the COV_CORE_* startup hook removed in pytest-cov 7.
     "pytest-cov==6.3.0",
@@ -118,3 +120,14 @@ source-exclude = [
     "/firex_flame_ui_frontend/node_modules",
 ]
 wheel-exclude = ["firex_flame_ui/public-flame-ui-config.json"]
+
+[tool.pytest.ini_options]
+python_files = ["*_tests.py"]
+testpaths = [
+    "tests/unit_tests",
+    "tests/firexkit_unit_tests",
+    "tests/firex_flame_unit_tests",
+]
+
+[tool.ruff]
+target-version = "py310"
