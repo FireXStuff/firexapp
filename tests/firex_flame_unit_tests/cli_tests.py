@@ -10,8 +10,8 @@ from firex_flame.launcher import FlameLauncher
 class BooleanArgumentTests(unittest.TestCase):
     def test_supported_spellings(self):
         for expected, values in (
-            (True, ("y", "yes", "t", "true", "on", "1")),
-            (False, ("n", "no", "f", "false", "off", "0")),
+            (True, ("y", "yes", "t", "true", "on", "1", "TrUe")),
+            (False, ("n", "no", "f", "false", "off", "0", "FaLsE")),
         ):
             for value in values:
                 for spelling in (value, value.upper(), value.title()):
@@ -19,7 +19,17 @@ class BooleanArgumentTests(unittest.TestCase):
                         self.assertIs(str_to_bool(spelling), expected)
 
     def test_invalid_spellings(self):
-        for value in ("", "maybe", "2", " true", "false "):
+        for value in (
+            "",
+            "maybe",
+            "2",
+            "-1",
+            " true",
+            "true ",
+            "false ",
+            " false ",
+            "yes\n",
+        ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 str_to_bool(value)
 

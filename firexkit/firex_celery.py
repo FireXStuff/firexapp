@@ -25,7 +25,7 @@ from celery.worker.consumer import Consumer
 from celery.worker.control import control_command
 from kombu.asynchronous.timer import Entry
 from kombu.utils.objects import cached_property
-from typing_extensions import Self
+from typing_extensions import Self, TypeVar
 
 import firexkit.broker
 from firexapp.broker_manager.broker_factory import BrokerFactory, RedisManager
@@ -48,6 +48,9 @@ from firexapp.subprocess_coverage import (
 )
 from firexkit.run_time import RunTimeReserve
 from firexkit.task import FireXTask, convert_to_serializable
+
+# This represents the configured default task class, not the function's return type.
+_TaskT = TypeVar("_TaskT", bound=FireXTask, default=FireXTask)
 
 logger = get_task_logger(__name__)
 
@@ -73,14 +76,14 @@ FX_TIME_RESERVE_HEADER = "fx_time_reserve"
 _RUN_REVOKE_STARTED_KEY = "ROOT_REVOKED"
 
 
-class FireXCelery(Celery):
+class FireXCelery(Celery[_TaskT]):
     _GLOBAL_APP_PKG: ClassVar[str] = "firexapp.engine.celery"
 
     def __init__(
         self,
         *args,
         fx_env: FxEnvVars,
-        task_cls="firexkit.task:FireXTask",
+        task_cls: str | type[_TaskT] = "firexkit.task:FireXTask",
         fx_celery_config: FxCeleryConfig | None = None,
         fx_plugins_reg: FxPluginRegistry | None = None,
         fx_expect_tasks=True,
@@ -370,9 +373,6 @@ class FireXCelery(Celery):
             name="AsyncResult",
             reverse="AsyncResult",
         )
-
-    def task(self, *args, **kwargs) -> FireXTask:
-        return super().task(*args, **kwargs)
 
     def get_run_logs_dir(self) -> str:
         assert self.conf.logs_dir, (

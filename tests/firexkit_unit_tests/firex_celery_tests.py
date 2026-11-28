@@ -8,6 +8,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 import pytz
+from celery.app.base import Celery
+from celery.app.task import Task
+from celery.local import PromiseProxy
 from kombu.asynchronous.timer import Timer
 from kombu.message import Message
 
@@ -1042,3 +1045,107 @@ def test_pools_freeze_before_forking(pool_cls, restore_gc_freeze):
         assert pool._create_worker_process(3) == "child-3"
 
     assert frozen_at_fork > 0
+
+
+@pytest.mark.parametrize("form", ["bare", "empty", "configured"])
+def test_task_factory_registers_firex_tasks(ut_app: FireXCelery, form: str) -> None:
+    def work(value: int) -> int:
+        return value + 1
+
+    if form == "bare":
+        created = ut_app.task(work)
+    elif form == "empty":
+        created = ut_app.task()(work)
+    else:
+        created = ut_app.task(name="factory.configured", shared=False)(work)
+        assert created.name == "factory.configured"
+
+    assert isinstance(created, FireXTask)
+    assert created.app is ut_app
+    concrete = (
+        created._get_current_object() if isinstance(created, PromiseProxy) else created
+    )
+    assert ut_app.tasks[created.name] is concrete
+    assert concrete.run(2) == 3
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_task_factory_preserves_lazy_registration(
+    ut_app: FireXCelery, lazy: bool
+) -> None:
+    def work() -> None:
+        pass
+
+    assert not ut_app.finalized
+    created = ut_app.task(name="factory.lazy", lazy=lazy, shared=False)(work)
+
+    assert (type(created) is PromiseProxy) == lazy
+    if isinstance(created, PromiseProxy):
+        assert not created.__evaluated__()
+
+    ut_app.finalize()
+
+    if isinstance(created, PromiseProxy):
+        assert created.__evaluated__()
+        concrete = created._get_current_object()
+    else:
+        concrete = created
+    assert ut_app.tasks["factory.lazy"] is concrete
+    assert isinstance(concrete, FireXTask)
+    assert concrete.app is ut_app
+
+
+def test_task_factory_preserves_binding_and_options(ut_app: FireXCelery) -> None:
+    @ut_app.task(bind=True, returns=("value",), use_cache=True, shared=False)
+    def bound(self: FireXTask, value: int) -> tuple[FireXTask, int]:
+        return self, value
+
+    concrete = ut_app.tasks[bound.name]
+    assert isinstance(concrete, FireXTask)
+    assert concrete.run(3) == (concrete, 3)
+    options = vars(type(concrete))
+    assert options["returns"] == ("value",)
+    assert options["use_cache"] is True
+
+
+class _FactoryCustomTask(FireXTask):
+    pass
+
+
+class _FactoryNativeTask(Task[[int], int]):
+    pass
+
+
+@pytest.mark.parametrize("base", [_FactoryCustomTask, _FactoryNativeTask])
+def test_task_factory_preserves_explicit_bases(
+    ut_app: FireXCelery, base: type[FireXTask] | type[_FactoryNativeTask]
+) -> None:
+    @ut_app.task(base=base, shared=False)
+    def work(value: int) -> int:
+        return value + 1
+
+    assert isinstance(work, base)
+    assert isinstance(work, FireXTask) == issubclass(base, FireXTask)
+    assert work.run(2) == 3
+
+
+def test_task_factory_preserves_custom_app_default() -> None:
+    with FireXCelery(
+        fx_env=FxEnvVars.create_no_task_exec_fx_env(),
+        task_cls=_FactoryCustomTask,
+        fx_expect_tasks=False,
+        set_as_current=False,
+    ) as app:
+
+        @app.task(bind=True, shared=False)
+        def work(self: _FactoryCustomTask) -> _FactoryCustomTask:
+            return self
+
+        assert isinstance(work, _FactoryCustomTask)
+        assert issubclass(app.Task, _FactoryCustomTask)
+        assert work.run() is app.tasks[work.name]
+
+
+def test_task_factory_uses_native_celery_inheritance() -> None:
+    assert FireXCelery.__bases__ == (Celery,)
+    assert FireXCelery.task is Celery.task
