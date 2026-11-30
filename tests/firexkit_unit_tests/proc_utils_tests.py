@@ -18,6 +18,7 @@ import pytest
 
 from firexkit import firex_procs
 from firexkit.firex_procs import (
+    CommonFireXProcQueries,
     FireXProc,
     FireXProcConventions,
     FireXProcQuery,
@@ -92,6 +93,21 @@ time.sleep(600)
 
 _UT_FIREX_ID = "FireX-someuser-260101-000000-11111"
 
+_GEVENT_FLAME_SRC = """
+from gevent import monkey
+monkey.patch_all()
+
+import sys
+import threading
+from pathlib import Path
+import gevent
+
+thread = threading.Thread(target=gevent.sleep, args=(60,), name="FlameGreenlet")
+thread.start()
+Path(sys.argv[-1]).touch()
+thread.join()
+"""
+
 
 def _wait_for(predicate, timeout=30):
     deadline = time.time() + timeout
@@ -125,6 +141,59 @@ def test_psutil_cmdline_is_normalized_without_mutating_input(
 
     assert info.cmdline == (cmdline or [])
     assert raw["cmdline"] is cmdline
+
+
+def test_flame_stays_findable_after_gevent_starts_a_green_thread(tmp_path):
+    """Exercise real gevent/3.14 thread naming without monkey-patching pytest itself."""
+    entrypoint = tmp_path / "firex_flame"
+    entrypoint.write_text(f"#!{sys.executable}\n{_GEVENT_FLAME_SRC}", encoding="utf-8")
+    entrypoint.chmod(0o700)
+    ready = tmp_path / "green-thread-started"
+
+    popen = subprocess.Popen(
+        [str(entrypoint), "--uid", _UT_FIREX_ID, "--ready-file", str(ready)]
+    )
+    try:
+        _wait_for(lambda: ready.exists() or popen.poll() is not None)
+        assert popen.poll() is None, "Flame stand-in exited before it could be queried"
+
+        info = _proc_info(psutil.Process(popen.pid))
+        # On 3.14/gevent this is FlameGreenlet, not firex_flame. Older Python
+        # (or gevent versions that preserve the native name) still work too.
+        assert info.name in {"firex_flame", "FlameGreenlet"}
+
+        procs = CommonFireXProcQueries.query_single_run_firex_procs(
+            _UT_FIREX_ID, proc_types=[FireXProcType.FIREX_FLAME]
+        )
+        assert popen.pid in {p.proc_info.pid for p in procs}, (
+            f"Live Flame process named {info.name!r} was not found"
+        )
+        assert info.get_firex_proc_type_and_fids() == (
+            FireXProcType.FIREX_FLAME,
+            [_UT_FIREX_ID],
+        )
+
+        # Remote process discovery sees the same renamed comm via ps, not psutil.
+        ps_output = subprocess.check_output(
+            [
+                "/bin/ps",
+                "-ww",
+                "-p",
+                str(popen.pid),
+                "--format",
+                "pid=,etimes=,user=,comm=,command=",
+            ],
+            text=True,
+        )
+        (remote_info,) = _OsProcInfo.create_from_ps_output(ps_output, time.time())
+        assert remote_info.cmdline == info.cmdline, ps_output
+        assert remote_info.get_firex_proc_type_and_fids() == (
+            FireXProcType.FIREX_FLAME,
+            [_UT_FIREX_ID],
+        )
+    finally:
+        popen.kill()
+        popen.wait(timeout=10)
 
 
 def _defunct_children(submit: psutil.Process) -> dict[str, _OsProcInfo]:

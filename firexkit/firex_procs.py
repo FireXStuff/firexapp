@@ -263,6 +263,14 @@ class FireXProcType(enum.Enum):
     def get_proc_firex_type_and_fids(
         os_proc: "_OsProcInfo",
     ) -> tuple["FireXProcType", list[str]]:
+        # Python 3.14's thread naming can change the process name under gevent.
+        # Tracking services still have their console entrypoint in argv[1].
+        console_script_name = None
+        if len(os_proc.cmdline) > 1 and re.fullmatch(
+            r"python(?:\d+(?:\.\d+)*)?[dt]?", os.path.basename(os_proc.cmdline[0])
+        ):
+            console_script_name = os.path.basename(os_proc.cmdline[1])
+
         for t in FireXProcType:
             if any(
                 type_proc_name == os_proc.name
@@ -271,6 +279,10 @@ class FireXProcType(enum.Enum):
                 # is long enough and a type's proc name starts with it,
                 # consider it a match
                 or (len(os_proc.name) > 10 and type_proc_name.startswith(os_proc.name))
+                or (
+                    t.is_infra_process(tracking_service=True)
+                    and type_proc_name == console_script_name
+                )
                 for type_proc_name in t.get_proc_names()
             ):
                 # only consider firex_ids in cmdline for known infra procs.
