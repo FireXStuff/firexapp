@@ -14,10 +14,14 @@ from tempfile import TemporaryDirectory
 import psutil
 import pytest
 from billiard.exceptions import SoftTimeLimitExceeded
+from celery._state import pop_current_task, push_current_task
 
 from firexapp import firex_subprocess
+from firexapp.engine.default_celery_config import FxEnvVars
+from firexapp.events.model import EXTERNAL_COMMANDS_KEY
 from firexapp.firex_subprocess import CommandFailed, ProcStats
 from firexkit.firex_exceptions import FireXInactivityTimeoutExpired
+from firexkit.testing import ut_celery_app
 
 TEST_TEXT = "This is a good test"
 ECHO_TEST_TEXT = f"/bin/echo {TEST_TEXT}"
@@ -77,6 +81,120 @@ class TestCheckOutput:
 def test_external_cancellation_stops_writers_before_stage_cleanup(
     tmp_path, monkeypatch, ignore_sigterm, logging_fails
 ):
+    _assert_external_cancellation_stops_writers(
+        tmp_path, monkeypatch, ignore_sigterm, logging_fails
+    )
+
+
+@pytest.fixture
+def running_stdout_task(tmp_path, monkeypatch):
+    logs_dir = tmp_path / "run_logs"
+    logs_dir.mkdir()
+    capture_dir = tmp_path / "temporary_captures"
+    capture_dir.mkdir()
+    monkeypatch.setattr(firex_subprocess.tempfile, "tempdir", str(capture_dir))
+    events = []
+
+    with ut_celery_app(
+        "stdout-copy-regression",
+        fx_env=FxEnvVars.create_no_task_exec_fx_env(logs_dir=str(logs_dir)),
+        fx_expect_tasks=False,
+    ) as app:
+
+        @app.task(name="subprocess_tests.cancelled_writer")
+        def cancelled_writer():
+            pass
+
+        # Exercise a real FireX task context without sending events to a broker.
+        monkeypatch.setattr(cancelled_writer, "send_firex_event_raw", events.append)
+        push_current_task(cancelled_writer)
+        try:
+            yield cancelled_writer, logs_dir, events
+        finally:
+            pop_current_task()
+
+
+@pytest.mark.parametrize(
+    "ignore_sigterm,logging_fails",
+    [(False, False), (True, False), (True, True)],
+)
+def test_external_cancellation_archives_temp_stdout(
+    tmp_path, monkeypatch, running_stdout_task, ignore_sigterm, logging_fails
+):
+    """Preserve timeout diagnostics even though command cleanup leaves no orphans."""
+    task, logs_dir, events = running_stdout_task
+    _assert_external_cancellation_stops_writers(
+        tmp_path, monkeypatch, ignore_sigterm, logging_fails
+    )
+    started_commands = [
+        command
+        for event in events
+        for command in event.get(EXTERNAL_COMMANDS_KEY, {}).values()
+        if "cmd" in command and "output_file" in command
+    ]
+    assert len(started_commands) == 1
+    capture_name = Path(started_commands[0]["output_file"]).name
+    archived_stdout = logs_dir / f"{task.name}_{capture_name}"
+    assert archived_stdout.is_file(), (
+        f"Interrupted command stdout was not archived to {archived_stdout}"
+    )
+    assert "partial stdout before cancellation" in archived_stdout.read_text()
+    assert any(
+        command.get("output_file") == str(archived_stdout)
+        for event in events
+        for command in event.get(EXTERNAL_COMMANDS_KEY, {}).values()
+    ), "Flame must point to the archived output rather than the temporary capture"
+
+
+@pytest.mark.parametrize("output_mode", ["temporary", "file", "copy_file_path"])
+def test_successful_commands_do_not_create_automatic_archives(
+    running_stdout_task, output_mode
+):
+    _, logs_dir, _ = running_stdout_task
+    output_file = logs_dir / "requested_stdout.txt"
+    options = {} if output_mode == "temporary" else {output_mode: output_file}
+
+    assert firex_subprocess.check_output(ECHO_TEST_TEXT, **options).strip() == TEST_TEXT
+    if output_mode == "temporary":
+        assert list(logs_dir.iterdir()) == []
+    else:
+        assert list(logs_dir.iterdir()) == [output_file]
+        assert _first_line(output_file) == TEST_TEXT
+
+
+@pytest.mark.parametrize("output_mode", ["file", "copy_file_path"])
+def test_external_cancellation_keeps_explicit_output_paths(
+    tmp_path, monkeypatch, running_stdout_task, output_mode
+):
+    _, logs_dir, _ = running_stdout_task
+    output_file = logs_dir / "requested_stdout.txt"
+    _assert_external_cancellation_stops_writers(
+        tmp_path, monkeypatch, True, False, **{output_mode: output_file}
+    )
+    assert list(logs_dir.iterdir()) == [output_file]
+    assert "partial stdout before cancellation" in output_file.read_text()
+
+
+def test_archive_failure_does_not_mask_cancellation(
+    tmp_path, monkeypatch, running_stdout_task
+):
+    _, logs_dir, _ = running_stdout_task
+    attempted_copies = []
+
+    def fail_copy(source, destination):
+        attempted_copies.append((source, destination))
+        raise OSError("Archive destination unavailable")
+
+    monkeypatch.setattr(firex_subprocess.shutil, "copyfile", fail_copy)
+    # The helper also verifies exception identity and that both writers stopped.
+    _assert_external_cancellation_stops_writers(tmp_path, monkeypatch, True, True)
+    assert len(attempted_copies) == 1
+    assert list(logs_dir.iterdir()) == []
+
+
+def _assert_external_cancellation_stops_writers(
+    tmp_path, monkeypatch, ignore_sigterm, logging_fails, **runner_kwargs
+):
     writer_code = """
 import os
 import signal
@@ -90,6 +208,7 @@ if sys.argv[2] == '1':
 with (stage / 'writes').open('a') as output:
     output.write('started\\n')
     output.flush()
+    print('partial stdout before cancellation', flush=True)
     (stage / 'writer.pid').write_text(f'{os.getpid()} {os.getppid()}')
     while True:
         output.write('writing\\n')
@@ -145,6 +264,7 @@ with (stage / 'writes').open('a') as output:
                         str(int(ignore_sigterm)),
                     ],
                     timeout=10,
+                    **runner_kwargs,
                 )
             assert raised.value is cancellation
             assert time.monotonic() - started < 12

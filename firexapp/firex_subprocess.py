@@ -199,6 +199,26 @@ def _send_flame_subprocess(subprocess_data):
         logger.warning(f"Error while sending flame subprocess event: {e}")
 
 
+def _archive_interrupted_stdout(filename: str, subprocess_id: str) -> None:
+    from celery import current_task
+
+    if not current_task:
+        return
+    logs_dir = getattr(current_task.app.conf, "logs_dir", None)
+    if not logs_dir:
+        return
+
+    # Match the task reaper's archive naming without depending on live children.
+    archived_file = os.path.join(
+        logs_dir,
+        f"{os.path.basename(current_task.name)}_{os.path.basename(filename)}",
+    )
+    shutil.copyfile(filename, archived_file)
+    open_og_rw_permissions(archived_file)
+    _send_flame_subprocess({subprocess_id: {"output_file": archived_file}})
+    logger.debug("Archived interrupted command stdout to %s", archived_file)
+
+
 def send_flame_subprocess_start(
     flame_subprocess_id,
     cmd,
@@ -755,6 +775,14 @@ def _subprocess_runner(
                     # process-inspection or logging failure.
                     with suppress(BaseException):
                         logger.exception("Unable to stop interrupted command cleanly")
+                if not file and copy_file_path is None:
+                    try:
+                        _archive_interrupted_stdout(filename, subprocess_id)
+                    except BaseException:
+                        with suppress(BaseException):
+                            logger.exception(
+                                "Unable to archive interrupted command stdout"
+                            )
             raise
         finally:
             try:
