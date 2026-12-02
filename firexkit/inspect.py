@@ -376,7 +376,7 @@ class InspectedTask(pydantic.BaseModel):
                     )
 
         if missing_task_ids := set(query_task_ids) - {t.id for t in tasks}:
-            logger.error(f"Failed to find task ids: {', '.join(missing_task_ids)}")
+            logger.warning(f"Failed to find task ids: {', '.join(missing_task_ids)}")
 
         return tasks
 
