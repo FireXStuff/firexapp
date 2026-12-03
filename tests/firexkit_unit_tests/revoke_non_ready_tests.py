@@ -12,6 +12,7 @@ from celery.states import PENDING, REVOKED, STARTED
 
 from firexkit.firex_celery import _TASK_PRE_RUN_KEY, FireXCelery
 from firexkit.result import ChainRevokedException, FxAsyncResult, ManyFxAsyncResults
+from firexkit.task import FireXTask
 from firexkit.testing import MockFxAsyncResult, ut_backed_celery_app
 
 # Long enough that the revoke has to be waited out, short enough not to slow the suite.
@@ -126,3 +127,45 @@ class RevokeNonReadyTests(TestCase):
         self.assertIs(type(raised.exception), ChainRevokedException)
         self.assertGreaterEqual(time.monotonic() - start, _WORKER_DELAY)
         self.assertFalse(self.task.result.fx_is_running())
+
+
+def test_task_revokes_all_nonready_children_before_one_wait():
+    app = ut_backed_celery_app()
+    children = [
+        MockFxAsyncResult(state=PENDING, name=f"child_{index}", app=app)
+        for index in range(2)
+    ]
+    task = mock.Mock(spec=FireXTask)
+    task.context = mock.Mock()
+    task._UNBLOCKED = FireXTask._UNBLOCKED
+    task.context.enqueued_children = {child: FireXTask._PENDING for child in children}
+    revoked = []
+
+    def assert_all_children_were_revoked(*_args, **_kwargs):
+        assert revoked == children
+
+    with (
+        mock.patch.object(
+            children[0], "revoke", side_effect=lambda **_: revoked.append(children[0])
+        ),
+        mock.patch.object(
+            children[1], "revoke", side_effect=lambda **_: revoked.append(children[1])
+        ),
+        mock.patch.object(
+            ManyFxAsyncResults,
+            "wait_for_settled",
+            autospec=True,
+            side_effect=assert_all_children_were_revoked,
+        ) as wait_for_settled,
+        mock.patch.object(
+            ManyFxAsyncResults, "wait_for_running", autospec=True
+        ) as wait_for_running,
+    ):
+        FireXTask.revoke_nonready_children(task)
+
+    wait_for_settled.assert_called_once()
+    assert wait_for_settled.call_args.args[1] == 4 * 60
+    wait_for_running.assert_not_called()
+    assert task._update_child_state.call_args_list == [
+        mock.call(child, FireXTask._UNBLOCKED) for child in children
+    ]

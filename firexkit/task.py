@@ -65,6 +65,7 @@ from firexkit.result import (
 from firexkit.run_time import RunTimeReserve, get_run_start_time
 
 ADDITIONAL_CHILDREN_KEY = "additional_children"
+_REVOKE_CHILDREN_SETTLEMENT_TIMEOUT = 4 * 60
 
 REDIS_DB_KEY_FOR_RESULTS_WITH_REPORTS = "FIREX_RESULTS_WITH_REPORTS"
 REDIS_DB_KEY_FOR_ENQUEUE_ONCE_UIDS = "FIREX_ENQUEUE_CHILD_ONCE_UIDS"
@@ -1919,10 +1920,19 @@ class FireXTask(Task):
             c for c in self.context.enqueued_children if not c.fx_is_ready()
         ]:
             logger.info("Nonready children of current task exist.")
-            revoked: list[FxAsyncResult] = []
             for child_ar in nonready_children:
-                revoked += self.revoke_child(child_ar)
-            ManyFxAsyncResults.fx_ars_from_list(revoked).wait_for_running()
+                logger.debug(f"Revoking child {child_ar.fx_get_name()}")
+
+            # Signal every child before waiting so multiple unresponsive children
+            # consume one bounded settlement wait instead of one wait each. Settled
+            # includes postrun, so this single wait also confirms the tasks stopped
+            # running. Preserve the former two 2-minute phases as one shared budget.
+            ManyFxAsyncResults.fx_ars_from_list(nonready_children).revoke_non_ready(
+                max_wait=_REVOKE_CHILDREN_SETTLEMENT_TIMEOUT
+            )
+
+            for child_ar in nonready_children:
+                self._update_child_state(child_ar, self._UNBLOCKED)
 
     def revoke_child(self, result: FxAsyncResult) -> list[FxAsyncResult]:
         logger.debug(f"Revoking child {result.fx_get_name()}")
