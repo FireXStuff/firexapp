@@ -5,7 +5,8 @@ from typing import Annotated, Any, ClassVar
 
 import pydantic
 from celery.utils.log import get_task_logger
-from kombu.transport.redis import QoS
+from kombu.transport.redis import Channel, QoS
+from kombu.transport.virtual import QoS as VirtualQoS
 from typing_extensions import Self
 
 import firexapp.discovery
@@ -87,6 +88,44 @@ add_custom_log_levels()
 add_hostname_to_log_records()
 
 logger = get_task_logger(__name__)
+
+
+def _apply_redis_ack_guard():
+    """Contain late ACKs on closed Redis channels with restoration disabled.
+
+    Skipped ACKs leave the Redis records until the run's broker is discarded.
+    Every consumer sharing that namespace must have restoration disabled.
+    """
+    if getattr(Channel.basic_ack, "_firex_closed_channel_ack_guard", False):
+        return
+    original_basic_ack = Channel.basic_ack
+
+    @functools.wraps(original_basic_ack)
+    def basic_ack(self, delivery_tag, multiple=False):
+        if (
+            (self.closed or self.connection is None)
+            and self.unacked_restore_limit == 0
+            and not self.qos.restore_at_shutdown
+        ):
+            # Complete only local delivery bookkeeping, without creating a
+            # Redis client from the detached channel or retrying the task.
+            VirtualQoS.ack(self.qos, delivery_tag)
+            logger.warning(
+                "redis_ack_skipped delivery_tag=%s worker_pid=%s "
+                "reason=closed_channel redis_unacked_retained=true",
+                delivery_tag,
+                os.getpid(),
+                extra={"delivery_tag": delivery_tag},
+            )
+            return None
+        # Do not swallow live-channel errors or affect restoring consumers.
+        return original_basic_ack(self, delivery_tag, multiple=multiple)
+
+    basic_ack._firex_closed_channel_ack_guard = True
+    Channel.basic_ack = basic_ack
+
+
+_apply_redis_ack_guard()
 
 
 def _plugins_to_csv(plugins: Any):
