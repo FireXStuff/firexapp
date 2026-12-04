@@ -711,7 +711,7 @@ class FireXTask(Task):
         if remaining >= need:
             # The run has the time; make sure this task itself does too, since it may
             # have been given a fixed limit smaller than what it now knows it needs.
-            self._ensure_own_soft_time_limit(need)
+            self.ensure_own_soft_time_limit(need)
             return self.get_run_time_remaining(reserve)
 
         required_total = (time.time() - get_run_start_time(self.app)) + need + reserve
@@ -725,10 +725,10 @@ class FireXTask(Task):
         # back to a task whose own soft time limit may still be the old one. This waits
         # on our own worker only, and since a worker handles its pidbox messages in
         # order, its reply also says the run-relative extension above has landed.
-        self._ensure_own_soft_time_limit(need)
+        self.ensure_own_soft_time_limit(need)
         return self.get_run_time_remaining(reserve)
 
-    def _ensure_own_soft_time_limit(self, need: float):
+    def ensure_own_soft_time_limit(self, need: float):
         """
         Extends this task's own soft time limit to cover `need` more seconds.
 
