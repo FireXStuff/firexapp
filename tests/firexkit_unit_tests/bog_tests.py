@@ -711,3 +711,17 @@ class TestTaskReceivesPositionalArgsPastAutoInjectArgs:
     def test_signature_validates(self, check_task):
         # signature validation must agree with how the task will bind its args.
         check_task.s(["c"], **_reg_kwargs()).verify_args()
+
+
+def test_child_auto_inject_override_is_scoped_to_its_descendants(check_task):
+    parent_kwargs = _reg_kwargs()
+    child = check_task.s(network_os=Nos.XE, **parent_kwargs)
+    child.verify_args()
+    assert check_task(**parent_kwargs)["got_network_os"] == Nos.XR
+
+    child_result = check_task(**child.kwargs)
+    assert child_result["got_network_os"] == Nos.XE
+    registry_key = AutoInjectRegistry.AUTO_IN_REG_ABOG_KEY
+    descendant = check_task(**{registry_key: child_result[registry_key]})
+    assert descendant["got_network_os"] == Nos.XE
+    assert check_task(**parent_kwargs)["got_network_os"] == Nos.XR

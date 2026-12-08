@@ -300,8 +300,10 @@ class BagOfGoodies:
         if auto_in_reg := AutoInjectRegistry.get_auto_inject_registry(
             self.unaccepted_args
         ):
-            # make future auto-injected args use explicit values if present.
-            auto_in_reg.update_auto_inject_args(self.all_supplied_args())
+            # Explicit values are inherited by descendants, not by the parent or
+            # siblings. Validation can bind arguments against a parent's registry too.
+            auto_in_reg = auto_in_reg.with_auto_inject_args(self.all_supplied_args())
+            self.unaccepted_args[AutoInjectRegistry.AUTO_IN_REG_ABOG_KEY] = auto_in_reg
             # add any unbound auto-inject args.
             self.kwargs.update(
                 auto_in_reg.get_auto_inject_values(
@@ -1027,12 +1029,11 @@ class AutoInjectRegistry:
             return default
         return None
 
-    def update_auto_inject_args(self, pos_and_kw_args: dict[str, Any]):
-        """
-        Update the value in the auto-inject registry so that the nearest ancestor's
-        value of an auto-injected arg is used instead of the default or a farther ancestor's
-        value.
-        """
+    def with_auto_inject_args(
+        self, pos_and_kw_args: dict[str, Any]
+    ) -> "AutoInjectRegistry":
+        """Resolve explicit overrides without changing the inherited registry."""
+        updated_specs = {}
         for arg_name, arg_val in pos_and_kw_args.items():
             if (
                 arg_name in self._specs_by_name_and_type
@@ -1046,7 +1047,15 @@ class AutoInjectRegistry:
                 logger.info(
                     f"Overwriting auto-inject arg {arg_name} with abog value: {arg_val}"
                 )
-                auto_in_arg.value = arg_val
+                updated_specs[arg_name] = self._specs_by_name_and_type[arg_name] | {
+                    auto_in_arg.arg_type: dataclasses.replace(
+                        auto_in_arg, value=arg_val
+                    )
+                }
+
+        if not updated_specs:
+            return self
+        return AutoInjectRegistry(self._specs_by_name_and_type | updated_specs)
 
     def _get_spec_by_name_and_instance(
         self, arg_name: str, val: typing.Any
