@@ -24,7 +24,7 @@ from firexapp.celery_manager import (
 )
 from firexapp.common import FIREX_BIN_DIR_ENV
 from firexapp.engine.default_celery_config import FxEnvVars
-from firexapp.subprocess_coverage import coverage_env
+from firexapp.subprocess_coverage import coverage_env, get_packaged_coveragerc_path
 
 # The install a cascading invocation leaks down to its child.
 LEAKED_BIN_DIR = "/auto/firex/STAGINGS/MASTER_260930-133104/firex/venv/bin"
@@ -368,7 +368,7 @@ def test_the_worker_inherits_this_process_s_coverage_environment(tmp_path, monke
     """
     coverage_env_vars = coverage_env(
         data_file=str(tmp_path / "coverage_data" / ".coverage"),
-        config_file="/ut/coveragerc",
+        config_file=get_packaged_coveragerc_path(),
     )
     for name, value in coverage_env_vars.items():
         monkeypatch.setenv(name, value)

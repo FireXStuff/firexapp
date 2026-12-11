@@ -1,7 +1,7 @@
-# Coverage configuration for integration test runs. Its path reaches every
-# measured process as COV_CORE_CONFIG, so everything that governs what gets
-# measured has to live here rather than on a command line -- a worker three
-# hops away has no command line of ours to read.
+# Coverage configuration for integration test runs. It reaches every measured
+# process serialized in COVERAGE_PROCESS_CONFIG, so everything that governs
+# what gets measured has to live here rather than on a command line -- a
+# worker three hops away has no command line of ours to read.
 #
 # See firexapp.subprocess_coverage.
 
@@ -12,6 +12,10 @@ branch = True
 # configured data file, which 'coverage combine' merges once the run is over.
 # Without this the processes would overwrite each other's results.
 parallel = True
+
+# Every measured process hands this configuration on to the Python processes
+# it starts, which is what carries measurement down a run's whole fan-out.
+patch = subprocess
 
 # By package rather than by directory: a worker on another host resolves
 # FireX through its own path. Coverage selects by import name, so include the
@@ -39,8 +43,8 @@ omit =
 # Most processes measure only part of what they run: pool children and
 # in-process measurement start after the FireX packages were imported, and a
 # process needn't import every package at all. So these warnings are expected
-# rather than a sign of trouble. pytest_cov.embed turns the same ones off for
-# the processes the coverage variables start.
+# rather than a sign of trouble. coverage.process_startup() turns the same
+# ones off for the processes the coverage variables start.
 disable_warnings =
     module-not-measured
     module-not-imported

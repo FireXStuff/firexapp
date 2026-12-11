@@ -1,14 +1,23 @@
 [run]
 branch = True
-omit = 
-    */lib/*
+# Also measures the Python processes the tests start -- celery workers, submit
+# runs -- each into its own '.coverage.*' file, so 'coverage combine' is
+# needed before reporting.
+patch = subprocess
+# By package rather than by path pattern: coverage 7's '*' doesn't cross
+# directory separators, so patterns like '*firexapp*' matched almost nothing.
+source_pkgs =
+    firexapp
+    firexkit
+    firex_blaze
+    firex_bundle_ci
+    firex_keeper
+    firex_flame
+omit =
     */_version.py
     */firexapp/testing/*
     */tests/*
-include =
-    *firexapp*
-    *firexkit*
-    *firex_blaze*
-    *firex_bundle_ci*
-    *firex_keeper*
-    *firex_flame*
+# Each CI pytest session, and each subprocess, imports only some of the
+# packages above.
+disable_warnings =
+    module-not-imported

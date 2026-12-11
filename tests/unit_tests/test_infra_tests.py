@@ -21,11 +21,12 @@ from xmlrunner.runner import XMLTestRunner
 
 from firexapp import subprocess_coverage
 from firexapp.subprocess_coverage import (
-    COV_DATAFILE_ENV,
+    COV_CONFIG_ENV,
     COVERAGE_ENV_VARS,
     coverage_env,
     coverage_env_cmd_prefix,
     coverage_env_from_os_environ,
+    measured_data_file,
 )
 from firexapp.testing import test_infra
 from firexapp.testing.config_interpreter import (
@@ -144,7 +145,7 @@ def test_an_ordinary_subprocess_is_measured(tmp_path):
     """The whole design rests on this: a process is measured because it
     inherited an environment, not because anything wrapped or re-exec'd it.
 
-    That contract lives in pytest-cov's .pth file, which is site-packages
+    That contract lives in coverage's a1_coverage.pth, which is site-packages
     state rather than something this repo can assert on by reading itself. So
     start a real child the plain way a celery worker is started, and look for
     what it leaves behind.
@@ -160,8 +161,9 @@ def test_an_ordinary_subprocess_is_measured(tmp_path):
 
     data_files = list(data_dir.glob(".coverage.*"))
     assert data_files, (
-        "the child wrote no coverage data. pytest-cov's .pth is what starts"
-        " coverage at interpreter startup, so check pytest-cov is installed"
+        "the child wrote no coverage data. coverage's a1_coverage.pth is what"
+        " starts coverage at interpreter startup, so check coverage>=7.10 is"
+        " installed into this interpreter's site-packages"
     )
     # Suffixed per process, which is what lets every process in a run -- on
     # this host and on others -- write into one directory on NFS.
@@ -182,7 +184,7 @@ def test_coverage_env_reaches_a_run_that_is_being_measured(tmp_path):
     run_env = interpreter.get_run_env(_UtFlowTestConfig())
 
     assert set(COVERAGE_ENV_VARS) <= run_env.keys()
-    assert run_env[COV_DATAFILE_ENV] == str(tmp_path / ".coverage")
+    assert measured_data_file(run_env) == str(tmp_path / ".coverage")
 
 
 def test_a_no_coverage_config_is_not_measured(tmp_path):
@@ -558,6 +560,36 @@ def test_measuring_subprocesses_measures_what_the_block_starts(tmp_path):
     assert list(data_dir.glob(".coverage.*")), "the child inherited nothing"
 
 
+def test_measuring_subprocesses_overrides_an_inherited_coverage_config(
+    tmp_path, monkeypatch
+):
+    """A process measured with 'patch = subprocess' -- this test session under
+    a CI 'coverage run', or a worker measuring into another run's directory --
+    already has COVERAGE_PROCESS_CONFIG, and the block's children must follow
+    the block's rather than that one."""
+    data_dir = tmp_path / "cflow"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    inherited = coverage_env(
+        data_file=str(elsewhere / ".coverage"),
+        config_file=get_packaged_coveragerc_path(),
+    )[COV_CONFIG_ENV]
+    monkeypatch.setenv(COV_CONFIG_ENV, inherited)
+
+    with subprocess_coverage.measuring_subprocesses(
+        str(data_dir), config_file=get_packaged_coveragerc_path()
+    ):
+        subprocess.run(
+            [sys.executable, "-c", "import firexapp.subprocess_coverage"], check=True
+        )
+
+    assert list(data_dir.glob(".coverage.*")), (
+        "the child didn't measure into the block's dir"
+    )
+    assert not list(elsewhere.iterdir()), "the inherited config was followed"
+    assert os.environ[COV_CONFIG_ENV] == inherited
+
+
 def test_measuring_subprocesses_restores_the_environment_even_when_raising(tmp_path):
     """It mutates the celery worker's own environment, so the restore has to
     survive a failing test session."""
@@ -683,9 +715,31 @@ def test_measuring_in_process_restores_on_exception(tmp_path):
     )
 
 
-def test_measuring_in_process_leaves_a_process_measuring_there_alone(tmp_path):
+def test_measuring_in_process_leaves_what_this_process_starts_afterwards_alone(
+    tmp_path, monkeypatch
+):
+    """Starting a Coverage applies 'patch = subprocess' to os.environ for good.
+    A pool child goes on to run other tasks after the block, and what those
+    start doesn't belong in the block's report."""
+    monkeypatch.delenv(COV_CONFIG_ENV, raising=False)
+
+    with subprocess_coverage.measuring_in_process(
+        str(tmp_path), config_file=get_packaged_coveragerc_path()
+    ):
+        assert measured_data_file() == str(tmp_path / ".coverage"), (
+            "what the block starts should be measured with it"
+        )
+
+    assert COV_CONFIG_ENV not in os.environ
+
+
+def test_measuring_in_process_leaves_a_process_measuring_there_alone(
+    tmp_path, monkeypatch
+):
     """A pool child of a measured worker already measures into the run's
     directory. A second Coverage would only pause that one for the block."""
+    # Starting 'already' sets it; this puts it back afterwards.
+    monkeypatch.delenv(COV_CONFIG_ENV, raising=False)
     already = coverage.Coverage(
         data_file=str(tmp_path / ".coverage"),
         data_suffix=True,
@@ -742,13 +796,13 @@ def test_a_pool_child_writes_only_what_it_ran(tmp_path):
     data_dir.mkdir()
     source_lines, _ = inspect.findsource(subprocess_coverage)
     module_level_line = 1 + next(
-        i for i, line in enumerate(source_lines) if line.startswith("COV_SOURCE_ENV =")
+        i for i, line in enumerate(source_lines) if line.startswith("COV_CONFIG_ENV =")
     )
     body, first_line = inspect.getsourcelines(
         subprocess_coverage.coverage_env_from_os_environ
     )
     child_ran_line = first_line + next(
-        i for i, line in enumerate(body) if "not in os.environ" in line
+        i for i, line in enumerate(body) if "if not is_measured()" in line
     )
 
     child_pid = subprocess.run(

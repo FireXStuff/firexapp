@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "firexapp"
-version = "5.7.269"
+version = "5.7.270"
 description = "Core firex application libraries"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -89,8 +89,7 @@ flame_launcher = "firex_flame.launcher:FlameLauncher"
 test = [
     # Coverage tooling shared by Python 3.10 and 3.14.
     "coverage==7.16.0",
-    # Keep the COV_CORE_* startup hook removed in pytest-cov 7.
-    "pytest-cov==6.3.0",
+    "pytest-cov==7.1.0",
 ]
 docs = [
     "sphinx",

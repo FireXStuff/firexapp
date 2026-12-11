@@ -72,8 +72,11 @@ test-unit:
     - uv run --locked --group test coverage run -m pytest tests/unit_tests -k 'not TestProcStats'
     # FireXKit tests define intentionally invalid Celery tasks. Run them in a
     # separate process so their global registrations cannot affect app tests.
-    - uv run --locked --group test coverage run --append -m pytest tests/firexkit_unit_tests
-    - uv run --locked --group test coverage run --append -m pytest tests/firex_flame_unit_tests
+    - uv run --locked --group test coverage run -m pytest tests/firexkit_unit_tests
+    - uv run --locked --group test coverage run -m pytest tests/firex_flame_unit_tests
+    # .coveragerc's 'patch = subprocess' writes one data file per process,
+    # including the subprocesses the tests start, so --append can't be used.
+    - uv run --locked --group test coverage combine
   artifacts:
     paths:
       - .coverage
