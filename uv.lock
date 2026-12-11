@@ -827,7 +827,7 @@ wheels = [
 
 [[package]]
 name = "firexapp"
-version = "5.7.270"
+version = "5.7.271"
 source = { editable = "." }
 dependencies = [
     { name = "bcrypt" },
