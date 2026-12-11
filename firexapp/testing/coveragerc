@@ -21,6 +21,9 @@ patch = subprocess
 # FireX through its own path. Coverage selects by import name, so include the
 # legacy top-level names used to import modules inside firex_cisco as well as
 # firex_cisco itself. The same file is still recorded under its physical path.
+# firexapp.subprocess_coverage also adds each of these packages' directories,
+# as found where measuring starts, to 'source_dirs', which measures modules
+# imported by bare names that aren't listed here ('helper', 'nos').
 source_pkgs =
     firexapp
     firexkit

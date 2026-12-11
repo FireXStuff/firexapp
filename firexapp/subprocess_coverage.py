@@ -92,7 +92,33 @@ def coverage_env(data_file: str, config_file: str) -> dict[str, str]:
     from coverage import Coverage
 
     config = Coverage(config_file=config_file, data_file=data_file).config
+    _add_source_package_dirs(config)
     return {COV_CONFIG_ENV: config.serialize()}
+
+
+def _add_source_package_dirs(config) -> None:
+    """Also measure the directories of the configured source packages.
+
+    Coverage selects 'source_pkgs' by the name a module is imported under,
+    but a package whose directory is itself on sys.path -- firex_cisco -- has
+    its modules imported by their bare names ('helper', 'nos'), which no list
+    of package names keeps up with. Selecting by directory too measures them
+    whatever they are imported as. Resolved here rather than written in the
+    config because where a package is installed differs between installs; a
+    package this process can't find is left to 'source_pkgs' alone.
+    """
+    # Deferred: only needed when measuring is active.
+    import importlib.util
+
+    for name in config.source_pkgs:
+        try:
+            spec = importlib.util.find_spec(name)
+        except (ImportError, ValueError):
+            continue
+        for directory in (spec and spec.submodule_search_locations) or []:
+            directory = os.path.abspath(directory)
+            if directory not in config.source_dirs:
+                config.source_dirs.append(directory)
 
 
 def measured_data_file(environ: typing.Mapping[str, str] | None = None) -> str | None:
@@ -200,13 +226,17 @@ def _new_coverage(data_file: str | None, config_file: str):
 
     if data_file is None:
         # Not data_file=None, which Coverage takes as 'never write to disk'.
-        return Coverage(config_file=config_file)
-    return Coverage(
-        config_file=config_file,
-        branch=True,
-        data_file=data_file,
-        data_suffix=True,
-    )
+        cov = Coverage(config_file=config_file)
+    else:
+        cov = Coverage(
+            config_file=config_file,
+            branch=True,
+            data_file=data_file,
+            data_suffix=True,
+        )
+    # Read when the Coverage starts, so still in time.
+    _add_source_package_dirs(cov.config)
+    return cov
 
 
 @contextlib.contextmanager

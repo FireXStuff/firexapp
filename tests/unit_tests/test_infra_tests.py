@@ -544,6 +544,40 @@ cov.save()
         assert 2 in (data.lines(source_file) or []), alias
 
 
+def test_a_module_imported_by_a_bare_name_from_a_source_package_is_measured(
+    tmp_path, monkeypatch
+):
+    """firex_cisco's own directory is on sys.path, and most of it is imported
+    by bare module names ('helper', 'nos') rather than as firex_cisco.<name>.
+    Selecting by package name alone measured none of that: ~40% of it."""
+    package_root = tmp_path / "pkgs"
+    firex_cisco = package_root / "firex_cisco"
+    firex_cisco.mkdir(parents=True)
+    (firex_cisco / "__init__.py").touch()
+    (firex_cisco / "bare_probe.py").write_text("def run():\n    return 42\n\n\nrun()\n")
+    # Where coverage_env() finds the package, as the process starting a run does.
+    monkeypatch.syspath_prepend(str(package_root))
+    data_dir = tmp_path / "coverage_data"
+    data_dir.mkdir()
+    env = os.environ | coverage_env(
+        data_file=str(data_dir / ".coverage"),
+        config_file=get_packaged_coveragerc_path(),
+    )
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(package_root), str(firex_cisco), env.get("PYTHONPATH", "")]
+    )
+
+    subprocess.run([sys.executable, "-c", "import bare_probe"], env=env, check=True)
+
+    probe = os.path.realpath(firex_cisco / "bare_probe.py")
+    measured_lines = set()
+    for data_file in data_dir.glob(".coverage.*"):
+        data = coverage.CoverageData(basename=str(data_file))
+        data.read()
+        measured_lines |= set(data.lines(probe) or [])
+    assert 2 in measured_lines, "the bare-named module wasn't measured"
+
+
 def test_measuring_subprocesses_measures_what_the_block_starts(tmp_path):
     """How a pyflowtest gets measured: pytest runs in this process, and the
     runs it submits inherit os.environ, so the block's environment is the
