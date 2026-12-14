@@ -478,6 +478,34 @@ def test_the_xml_report_is_relative_to_the_workspace_ctc_reads_it_in(
     )
 
 
+def test_installed_files_can_be_reported_as_their_checkout(tmp_path, monkeypatch):
+    """A non-editable install runs its site-packages copy, but a diff names
+    the checkout's files, so diff coverage can only match the checkout's."""
+    _ut_settle_immediately(monkeypatch)
+    ws = tmp_path / "ws"
+    installed = ws / "venv" / "lib" / "python3.10" / "site-packages" / "pkg" / "mod.py"
+    checkout = ws / "src" / "pkg" / "mod.py"
+    for source in (installed, checkout):
+        source.parent.mkdir(parents=True)
+        source.write_text("a = 1\nb = 2\n")
+    data_dir = tmp_path / "coverage_data"
+    data_dir.mkdir()
+    _ut_write_coverage_data(data_dir, "uthost.100.1", {str(installed): [1]})
+    _ut_write_coverage_data(data_dir, "uthost.200.2", {str(installed): [2]})
+    xml_report = data_dir / "coverage.xml"
+
+    subprocess_coverage.combine_coverage_data(
+        str(data_dir),
+        xml_report_file=str(xml_report),
+        xml_report_root=str(ws),
+        path_remaps={str(checkout.parent): ["*/site-packages/pkg"]},
+    )
+
+    assert _ut_combined_lines(data_dir) == {(str(checkout), 1), (str(checkout), 2)}
+    report = etree.parse(str(xml_report))
+    assert report.xpath("//class/@filename") == ["src/pkg/mod.py"]
+
+
 def test_firex_installed_into_site_packages_is_measured():
     """CI's staging venvs install FireX into lib/python3.x/site-packages, so
     an omit pattern like '*/lib/*' measures nothing there."""

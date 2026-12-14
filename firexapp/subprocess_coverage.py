@@ -364,6 +364,7 @@ def combine_coverage_data(
     xml_report_file: str | None = None,
     keep_data_files: bool = False,
     xml_report_root: str | None = None,
+    path_remaps: typing.Mapping[str, typing.Iterable[str]] | None = None,
 ) -> bool:
     """Merge the per-process data files in a directory. False if there were none.
 
@@ -378,6 +379,13 @@ def combine_coverage_data(
     that workspace, as pytest-cov's '--cov <ws>' writes it for the 'pytest'
     framework. Written anywhere else the report gets an empty <source>, which
     crashes xml2lang_json.py into an empty CTC++ report.
+
+    path_remaps maps a source directory to the patterns of the other places
+    its files were measured at, coverage's '[paths]' setting: combining
+    records those files as the ones in the source directory. That is for code
+    that runs from an installed copy, such as a non-editable install's
+    site-packages, but has to be reported against its checkout -- the paths a
+    diff names.
 
     The per-host counts printed here are the thing to read when a producer
     stops working: a test path that was never measured doesn't fail anything,
@@ -410,7 +418,12 @@ def combine_coverage_data(
     # locally. So it all works on local copies, and only the combined data
     # file and the reports are written back.
     with tempfile.TemporaryDirectory(prefix="firex-coverage-") as local_dir:
-        _combine_local_copies(data_files, coverage_data_dir, local_dir, keep_data_files)
+        combine_rcfile = (
+            _write_paths_rcfile(path_remaps, local_dir) if path_remaps else None
+        )
+        _combine_local_copies(
+            data_files, coverage_data_dir, local_dir, keep_data_files, combine_rcfile
+        )
 
         # Combining is itself slow enough for a straggler to land during it,
         # which the settle wait can't rule out. Appended, so this adds to what
@@ -423,7 +436,12 @@ def combine_coverage_data(
         if stragglers:
             print(f"Combining {len(stragglers)} further data files that arrived late")
             _combine_local_copies(
-                stragglers, coverage_data_dir, local_dir, keep_data_files, append=True
+                stragglers,
+                coverage_data_dir,
+                local_dir,
+                keep_data_files,
+                combine_rcfile,
+                append=True,
             )
 
         combined = os.path.join(local_dir, COVERAGE_DATA_FILE_BASE_NAME)
@@ -463,11 +481,26 @@ def combine_coverage_data(
     return True
 
 
+def _write_paths_rcfile(
+    path_remaps: typing.Mapping[str, typing.Iterable[str]], directory: str
+) -> str:
+    """A config holding only a '[paths]' entry per source directory, canonical first."""
+    lines = ["[paths]"]
+    for index, (source_dir, patterns) in enumerate(path_remaps.items()):
+        lines.append(f"remap_{index} =")
+        lines.extend(f"    {path}" for path in (source_dir, *patterns))
+    rcfile = os.path.join(directory, "combine.coveragerc")
+    with open(rcfile, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return rcfile
+
+
 def _combine_local_copies(
     names: list[str],
     coverage_data_dir: str,
     local_dir: str,
     keep_data_files: bool,
+    rcfile: str | None = None,
     append: bool = False,
 ) -> None:
     """'coverage combine' copies of the named data files into local_dir's '.coverage'.
@@ -481,7 +514,13 @@ def _combine_local_copies(
         shutil.copyfile(
             os.path.join(coverage_data_dir, name), os.path.join(local_dir, name)
         )
-    _run_coverage("combine", *(["--append"] if append else []), *names, cwd=local_dir)
+    _run_coverage(
+        "combine",
+        *([f"--rcfile={rcfile}"] if rcfile else []),
+        *(["--append"] if append else []),
+        *names,
+        cwd=local_dir,
+    )
     if keep_data_files:
         return
     for name in names:
