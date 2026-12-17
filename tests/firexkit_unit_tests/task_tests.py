@@ -5,16 +5,71 @@ from contextlib import contextmanager
 from typing import ClassVar
 from unittest import mock
 
+import pytest
+from billiard.exceptions import SoftTimeLimitExceeded
+from celery.states import REVOKED, STARTED, SUCCESS
+
 from firexkit.argument_conversion import ConverterRegister
 from firexkit.chain import SignatureX, returns
 from firexkit.firex_celery import FireXCelery
+from firexkit.result import FxEagerResult
 from firexkit.task import (
     REPLACEMENT_TASK_NAME_POSTFIX,
     FireXTask,
     IllegalTaskNameException,
+    PendingChildStrategy,
     convert_to_serializable,
 )
 from firexkit.testing import ut_celery_app
+
+
+@pytest.mark.parametrize("strategy", list(PendingChildStrategy))
+@pytest.mark.parametrize("error_type", [None, RuntimeError, SoftTimeLimitExceeded])
+def test_pending_child_strategy_on_parent_exit(
+    ut_app, monkeypatch, strategy, error_type
+):
+    children = [FxEagerResult(state=STARTED, app=ut_app) for _ in range(2)]
+    completed = FxEagerResult(state=SUCCESS, app=ut_app)
+    waits = []
+    error = error_type("parent stopped") if error_type else None
+
+    @ut_app.task(
+        base=FireXTask,
+        bind=True,
+        shared=False,
+        pending_child_strategy=strategy,
+        returns=["answer"],
+    )
+    def parent(self):
+        for child in [*children, completed]:
+            self._update_child_state(child, self._PENDING)
+        if error is not None:
+            raise error
+        return 42
+
+    def complete_children(**kwargs):
+        waits.append(kwargs)
+        for child in children:
+            child._state = SUCCESS
+
+    # Simulate completion only if the infrastructure chooses to wait. Actual
+    # revocation and settlement use real results and the in-memory backend.
+    monkeypatch.setattr(parent, "wait_for_children", complete_children)
+    if error is None:
+        assert parent()["answer"] == 42
+    else:
+        with pytest.raises(error_type) as raised:
+            parent()
+        assert raised.value is error
+
+    if strategy is PendingChildStrategy.BLOCK and error is None:
+        assert len(waits) == 1
+        assert all(child.state == SUCCESS for child in children)
+    else:
+        assert not waits
+        expected = STARTED if strategy is PendingChildStrategy.CONTINUE else REVOKED
+        assert all(child.state == expected for child in children)
+    assert completed.state == SUCCESS
 
 
 class TaskTests(unittest.TestCase):

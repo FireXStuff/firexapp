@@ -198,13 +198,17 @@ class TaskContext:
 
 
 class PendingChildStrategy(Enum):
-    """
-    Available strategies for handling remaining pending child tasks upon successful completion
-    of the parent microservice.
+    """How a parent handles unfinished children when its task body exits.
+
+    BLOCK waits for completion on success, then cancels any remaining children.
+    CANCEL skips that completion wait and immediately starts cancellation.
+    Both cancel on failure too, using the bounded revocation/settlement wait.
+    CONTINUE neither waits nor cancels, including when the parent fails.
     """
 
     BLOCK = 0
     CONTINUE = 1
+    CANCEL = 2
 
 
 class IllegalTaskNameException(Exception):
@@ -989,6 +993,9 @@ class FireXTask(Task):
             self.handle_exception(e)
         finally:
             try:
+                # CANCEL reaches here directly after the body exits; BLOCK
+                # first waits for completion on success. Never skip cancellation
+                # merely because the parent raised instead of returning.
                 if self._lagging_children_strategy is not PendingChildStrategy.CONTINUE:
                     self.revoke_nonready_children()
             finally:
