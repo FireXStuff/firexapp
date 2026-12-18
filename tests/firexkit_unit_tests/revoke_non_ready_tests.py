@@ -11,7 +11,12 @@ from unittest import TestCase, mock
 from celery.states import PENDING, REVOKED, STARTED
 
 from firexkit.firex_celery import _TASK_PRE_RUN_KEY, FireXCelery
-from firexkit.result import ChainRevokedException, FxAsyncResult, ManyFxAsyncResults
+from firexkit.result import (
+    ChainRevokedException,
+    FxAsyncResult,
+    ManyFxAsyncResults,
+    forget_chain_results,
+)
 from firexkit.task import FireXTask
 from firexkit.testing import MockFxAsyncResult, ut_backed_celery_app
 
@@ -127,6 +132,48 @@ class RevokeNonReadyTests(TestCase):
         self.assertIs(type(raised.exception), ChainRevokedException)
         self.assertGreaterEqual(time.monotonic() - start, _WORKER_DELAY)
         self.assertFalse(self.task.result.fx_is_running())
+
+    def _revoked_chain_tail(self) -> FxAsyncResult:
+        # The running head of the chain is revoked; its tail never starts.
+        tail = MockFxAsyncResult(state=PENDING, app=self.task.app)
+        MockFxAsyncResult.set_heritage(self.task.result, tail)
+        self.task.start()
+        self.task.store_revoked()
+        return tail
+
+    def test_a_revoked_chain_completes_once_its_running_head_has_stopped(self):
+        tail = self._revoked_chain_tail()
+        self.task.later(self.task.postrun)
+        start = time.monotonic()
+
+        completed = ManyFxAsyncResults.create_fx_ars(tail).get_keyed_as_completed(
+            max_wait=_MAX_WAIT, raise_on_failure=False
+        )
+
+        self.assertEqual([ar for _, ar in completed], [tail])
+        self.assertGreaterEqual(time.monotonic() - start, _WORKER_DELAY)
+        self.assertTrue(tail.fx_chain_has_settled())
+
+    def test_a_revoked_chain_whose_worker_is_lost_completes_after_the_wait(self):
+        # Its worker never reports the head stopped, so REVOKED has to suffice.
+        tail = self._revoked_chain_tail()
+
+        with mock.patch("firexkit.result._REVOKED_CHAIN_SETTLE_WAIT", 0.1):
+            completed = ManyFxAsyncResults.create_fx_ars(tail).get_keyed_as_completed(
+                max_wait=_MAX_WAIT, raise_on_failure=False
+            )
+            self.assertEqual([ar for _, ar in completed], [tail])
+
+        self.assertFalse(tail.fx_chain_has_settled())
+
+    def test_forgetting_a_revoked_chain_forgets_it(self):
+        tail = self._revoked_chain_tail()
+        self.task.postrun()
+
+        forget_chain_results(tail, do_not_forget_nodes=(), skip_subtree_nodes=())
+
+        self.assertTrue(self.task.result.fx_is_forgotten())
+        self.assertTrue(tail.fx_is_forgotten())
 
 
 def test_task_revokes_all_nonready_children_before_one_wait():

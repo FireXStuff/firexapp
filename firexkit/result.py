@@ -42,6 +42,8 @@ logger = get_task_logger(__name__)
 _CHECK_TASK_WORKER_FREQ = 600
 _ZOMBIE_CHECK_FAILURES_LIMIT = 3
 _SLEEP_BETWEEN_ITERATIONS = 0.05
+# Somewhat long in case a task does work when revoked, like killing a child run it launched.
+_REVOKED_CHAIN_SETTLE_WAIT = 5 * 60
 
 # Each pass of ManyFxAsyncResults.get_as_completed checks every result still waited
 # on, so the time between passes backs off faster than a single result's wait does,
@@ -346,6 +348,11 @@ class FxAsyncResult(AsyncResult, Generic[ARR]):
             return True
         return self.app.task_id_has_postrun(self.id) and self.fx_is_ready()
 
+    def fx_chain_has_settled(self) -> bool:
+        """Whether every task in this result's chain that started has stopped running
+        and stored how it ended."""
+        return all(ar._fx_has_settled() for ar in self.get_chain_ancestors())
+
     def fx_get_state(
         self,
         timeout: int = _DEFAULT_AR_QUERY_TIMEOUT,
@@ -505,12 +512,7 @@ class FxAsyncResult(AsyncResult, Generic[ARR]):
 
         result_state = self.fx_get_state()
         if result_state == REVOKED:
-            # Wait for revoked tasks to actually finish running
-            # Somewhat long max_wait in case a task does work when revoked, like
-            # killing a child run launched by the task.
-            ManyFxAsyncResults.fx_ars_from_single(self).wait_for_running(
-                max_wait=5 * 60
-            )
+            _wait_for_revoked_chain_to_settle(self)
             # A root revoked before it ran has no postrun handler to shut down
             # a synchronous submission. Preserve that distinction using the
             # execution marker, not a PENDING state inferred from inspection.
@@ -874,6 +876,9 @@ class ManyFxAsyncResults(Generic[K]):
         result is yielded however it ended, revokes included: unlike wait_for_all,
         an iteration can't raise and then carry on waiting for the rest.
 
+        A revoked result completes once its chain has stopped running, waiting up
+        to 5 minutes; fx_chain_has_settled() tells whether it did.
+
         poll_max_wait caps the time between checks for completed results.
 
         Results added to these while iterating are waited on too (see add()).
@@ -1134,6 +1139,7 @@ def _check_for_failure_in_parents(result: FxAsyncResult):
                 # in the chain, since that's what we want to report.
 
             if failed_ancestor is None and ancestor_state == REVOKED:
+                _wait_for_revoked_chain_to_settle(result)
                 raise ChainRevokedException(
                     task_id=ancestor.id,
                     task_name=ancestor.fx_backend_get_name(),
@@ -1141,6 +1147,14 @@ def _check_for_failure_in_parents(result: FxAsyncResult):
 
     if failed_ancestor:
         raise _chain_interrupted_ex(failed_ancestor)
+
+
+def _wait_for_revoked_chain_to_settle(result: FxAsyncResult) -> None:
+    # Revoking a chain can leave any of its tasks running past its REVOKED state.
+    # A lost worker never settles its tasks, so REVOKED alone suffices after the wait.
+    result.get_chain_ancestors_as_many().wait_for_settled(
+        max_wait=_REVOKED_CHAIN_SETTLE_WAIT
+    )
 
 
 def _chain_interrupted_ex(ar: FxAsyncResult):
@@ -1734,10 +1748,13 @@ def forget_chain_results(
         logger.error(
             f"Timed out waiting for {result.fx_logging_name()} to complete, will not forget."
         )
-    else:
-        for ar in result.get_chain_ancestors():
-            _forget_subtree_results(
-                head_node_result=ar,
-                do_not_forget_nodes=set(do_not_forget_nodes),
-                skip_subtree_nodes=set(skip_subtree_nodes),
-            )
+        return
+    except ChainRevokedException:
+        # Raised even without raise_on_failure, but the revoked chain is done too.
+        pass
+    for ar in result.get_chain_ancestors():
+        _forget_subtree_results(
+            head_node_result=ar,
+            do_not_forget_nodes=set(do_not_forget_nodes),
+            skip_subtree_nodes=set(skip_subtree_nodes),
+        )
